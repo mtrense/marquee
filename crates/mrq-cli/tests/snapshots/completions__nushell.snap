@@ -318,6 +318,70 @@ module completions {
     ...paths: path            # Files, directories, globs, or `-` for stdin
   ]
 
+  def "nu-complete mrq tasks flavor" [] {
+    [ "commonmark" "gfm" "obsidian" "mkdocs" ]
+  }
+
+  def "nu-complete mrq tasks color" [] {
+    [ "auto" "always" "never" ]
+  }
+
+  def "nu-complete mrq tasks format" [] {
+    [ "human" "json" "ndjson" "sarif" "github" ]
+  }
+
+  # Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
+  export extern "mrq tasks" [
+    --config: path            # Use this config file instead of discovering `.mrq.yaml`
+    --flavor: string@"nu-complete mrq tasks flavor" # Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]
+    --color: string@"nu-complete mrq tasks color" # When to use colors
+    --format: string@"nu-complete mrq tasks format" # Diagnostics output format [default: human, or github when GITHUB_ACTIONS=true]
+    --quiet(-q)               # Print less output; repeat for even less
+    --verbose(-v)             # Print more output; repeat for even more
+    --help(-h)                # Print help (see more with '--help')
+  ]
+
+  def "nu-complete mrq tasks stats flavor" [] {
+    [ "commonmark" "gfm" "obsidian" "mkdocs" ]
+  }
+
+  def "nu-complete mrq tasks stats color" [] {
+    [ "auto" "always" "never" ]
+  }
+
+  def "nu-complete mrq tasks stats format" [] {
+    [ "human" "json" "ndjson" "sarif" "github" ]
+  }
+
+  # Count tasks per status: open, done and every other marker
+  export extern "mrq tasks stats" [
+    --toc                     # Also count the tasks of each heading section
+    --depth: string           # With --toc: only headings up to this level start a section
+    --json                    # Emit per-file and total counts as JSON
+    --case-sensitive          # Treat markers that differ only in case (`[x]`/`[X]`) as different statuses
+    --check                   # Exit 1 if any open task (`[ ]`) remains
+    --config: path            # Use this config file instead of discovering `.mrq.yaml`
+    --flavor: string@"nu-complete mrq tasks stats flavor" # Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]
+    --color: string@"nu-complete mrq tasks stats color" # When to use colors
+    --format: string@"nu-complete mrq tasks stats format" # Diagnostics output format [default: human, or github when GITHUB_ACTIONS=true]
+    --quiet(-q)               # Print less output; repeat for even less
+    --verbose(-v)             # Print more output; repeat for even more
+    --help(-h)                # Print help (see more with '--help')
+    ...paths: path            # Files, directories, globs, or `-` for stdin
+  ]
+
+  # Print this message or the help of the given subcommand(s)
+  export extern "mrq tasks help" [
+  ]
+
+  # Count tasks per status: open, done and every other marker
+  export extern "mrq tasks help stats" [
+  ]
+
+  # Print this message or the help of the given subcommand(s)
+  export extern "mrq tasks help help" [
+  ]
+
   def "nu-complete mrq diff flavor" [] {
     [ "commonmark" "gfm" "obsidian" "mkdocs" ]
   }
@@ -579,6 +643,14 @@ module completions {
 
   # Count words, headings, links, code blocks, tasks and more
   export extern "mrq help stats" [
+  ]
+
+  # Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
+  export extern "mrq help tasks" [
+  ]
+
+  # Count tasks per status: open, done and every other marker
+  export extern "mrq help tasks stats" [
   ]
 
   # Structural, semantic diff of two documents

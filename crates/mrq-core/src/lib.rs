@@ -23,6 +23,7 @@ pub mod slashed;
 pub mod source;
 pub mod stats;
 pub mod symbol;
+pub mod tasks;
 pub mod toc;
 pub mod transform;
 pub mod validate;

@@ -16,6 +16,7 @@ const SUBCOMMANDS: &[&str] = &[
     "interpolate",
     "split",
     "stats",
+    "tasks",
     "diff",
     "show",
     "lsp",
@@ -57,6 +58,7 @@ fn subcommand_help_snapshots() {
     for name in SUBCOMMANDS {
         insta::assert_snapshot!(format!("help_{name}"), stdout_of(&[name, "--help"]));
     }
+    insta::assert_snapshot!("help_tasks_stats", stdout_of(&["tasks", "stats", "--help"]));
     for name in ["show", "schema", "init"] {
         insta::assert_snapshot!(
             format!("help_config_{name}"),

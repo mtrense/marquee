@@ -397,6 +397,19 @@ mrq stats --json docs/ | jq '.total.words'
 mrq stats --wpm 180 book.md
 ```
 
+### `mrq tasks`
+
+`mrq tasks stats` counts task list items per status: `[ ]` open, `[x]` done, and every other marker (`[-]`, `[?]`, `[/]`, …) as its own status. A list item that starts with such a marker counts as a task in every flavor. Markers are compared ignoring case (`[X]` is done, `[A]` counts with `[a]`), unless you pass `--case-sensitive`. Nested tasks count like any other task.
+
+`--toc` also counts per heading section: a task belongs to the closest heading before it, each section's counts include its subsections, sections without tasks are left out, and tasks before the first heading show as `(preamble)`. `--depth N` limits which headings start a section. With several files, each file that has tasks gets a `==> path <==` block, followed by a `==> total <==` block. `--json` gives per-file and total counts, plus per-section `own` counts with `--toc`. `--check` exits 1 if any open task remains.
+
+```sh
+mrq tasks stats PLAN.md
+mrq tasks stats --toc --depth 2 PLAN.md
+mrq tasks stats --check docs/     # fail CI while open tasks remain
+mrq tasks stats --json docs/ | jq '.total.tasks.open'
+```
+
 ### `mrq diff`
 
 A structural, semantic diff. Sections are matched by heading, even when they have moved. Blocks are compared by meaning, so reflowed paragraphs, a different list marker or a re-aligned table are not reported as changes.
@@ -602,7 +615,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Code | Meaning                                                                   |
 | ---- | ------------------------------------------------------------------------- |
 | 0    | success, nothing to report                                                |
-| 1    | findings: validation/lint errors, `--check` mismatches, a non-empty `diff` |
+| 1    | findings: validation/lint errors, `--check` mismatches or open tasks, a non-empty `diff` |
 | 2    | usage or I/O error                                                        |
 
 ## License

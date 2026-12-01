@@ -1,0 +1,14 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: "Mrq::new().stdout(&[\"--toc\", \"docs\"], None)"
+---
+==> docs/done.md <==
+section     open  done  [a]  total
+(preamble)     0     1    2      3
+total          0     1    2      3
+
+==> total <==
+open   0
+done   1
+[a]    2
+total  3

@@ -1,0 +1,26 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: out
+---
+==> docs/done.md <==
+open   0
+done   1
+[a]    2
+total  3
+
+==> plan.md <==
+open   2
+done   3
+[-]    1
+[/]    1
+[?]    1
+total  8
+
+==> total <==
+open    2
+done    4
+[-]     1
+[/]     1
+[?]     1
+[a]     2
+total  11

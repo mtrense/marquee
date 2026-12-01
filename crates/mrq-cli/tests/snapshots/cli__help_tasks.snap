@@ -1,0 +1,54 @@
+---
+source: crates/mrq-cli/tests/cli.rs
+expression: "stdout_of(&[name, \"--help\"])"
+---
+Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
+
+Usage: mrq tasks [OPTIONS] <COMMAND>
+
+Commands:
+  stats  Count tasks per status: open, done and every other marker
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+      --config <PATH>
+          Use this config file instead of discovering `.mrq.yaml`
+
+      --flavor <FLAVOR>
+          Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]
+
+          Possible values:
+          - commonmark: Strict CommonMark
+          - gfm:        GitHub Flavored Markdown
+          - obsidian:   Obsidian: gfm + wikilinks, embeds, callouts, tags, math, comments
+          - mkdocs:     MkDocs: gfm + admonitions, heading attributes, definition lists, math
+
+      --color <WHEN>
+          When to use colors
+
+          Possible values:
+          - auto:   Colors when writing to a terminal and NO_COLOR is unset
+          - always: Always emit colors
+          - never:  Never emit colors
+          
+          [default: auto]
+
+      --format <FORMAT>
+          Diagnostics output format [default: human, or github when GITHUB_ACTIONS=true]
+
+          Possible values:
+          - human:  Human-readable, with source snippets
+          - json:   A single JSON array
+          - ndjson: One JSON object per line
+          - sarif:  SARIF 2.1.0
+          - github: GitHub Actions workflow annotations
+
+  -q, --quiet...
+          Print less output; repeat for even less
+
+  -v, --verbose...
+          Print more output; repeat for even more

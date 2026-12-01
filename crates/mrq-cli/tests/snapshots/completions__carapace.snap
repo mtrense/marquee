@@ -175,6 +175,30 @@ commands:
   completion:
     positionalany:
     - $files([.md, .markdown])
+- name: tasks
+  description: Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
+  flags:
+    "-h, --help": Print help (see more with '--help')
+  commands:
+  - name: stats
+    description: "Count tasks per status: open, done and every other marker"
+    flags:
+      --case-sensitive: Treat markers that differ only in case (`[x]`/`[X]`) as different statuses
+      --check: Exit 1 if any open task (`[ ]`) remains
+      --depth=: "With --toc: only headings up to this level start a section"
+      --json: Emit per-file and total counts as JSON
+      --toc: Also count the tasks of each heading section
+      "-h, --help": Print help (see more with '--help')
+    completion:
+      positionalany:
+      - $files([.md, .markdown])
+  - name: help
+    description: Print this message or the help of the given subcommand(s)
+    commands:
+    - name: stats
+      description: "Count tasks per status: open, done and every other marker"
+    - name: help
+      description: Print this message or the help of the given subcommand(s)
 - name: diff
   description: Structural, semantic diff of two documents
   flags:
@@ -267,6 +291,11 @@ commands:
     description: Split a file into one file per section
   - name: stats
     description: Count words, headings, links, code blocks, tasks and more
+  - name: tasks
+    description: Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
+    commands:
+    - name: stats
+      description: "Count tasks per status: open, done and every other marker"
   - name: diff
     description: Structural, semantic diff of two documents
   - name: show

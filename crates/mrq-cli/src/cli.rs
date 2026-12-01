@@ -114,6 +114,9 @@ pub enum Command {
     Split(SplitArgs),
     /// Count words, headings, links, code blocks, tasks and more.
     Stats(StatsArgs),
+    /// Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …).
+    #[command(subcommand)]
+    Tasks(TasksCommand),
     /// Structural, semantic diff of two documents.
     Diff(DiffArgs),
     /// Browse files in an interactive viewer.
@@ -179,6 +182,7 @@ impl Command {
             Self::Interpolate(_) => "interpolate",
             Self::Split(_) => "split",
             Self::Stats(_) => "stats",
+            Self::Tasks(TasksCommand::Stats(_)) => "tasks stats",
             Self::Diff(_) => "diff",
             Self::Show(_) => "show",
             Self::Lsp(_) => "lsp",
@@ -423,6 +427,46 @@ pub struct StatsArgs {
     /// Count words and characters in code blocks and math too.
     #[arg(long)]
     pub include_code: bool,
+    #[command(flatten)]
+    pub inputs: Inputs,
+}
+
+/// `mrq tasks` subcommands.
+#[derive(Debug, Subcommand)]
+pub enum TasksCommand {
+    /// Count tasks per status: open, done and every other marker.
+    #[command(
+        after_long_help = "`[ ]` is open and `[x]` done; every other marker (`[-]`, \
+    `[?]`, …) is a status of its own. List items starting with such a marker count as tasks \
+    in every flavor. Markers are compared ignoring case unless --case-sensitive, which also \
+    counts `[X]` apart from done.\n\n\
+    With --toc, a task belongs to the section of the closest heading before it, and each \
+    section counts its subsections too; sections without tasks are left out, and tasks \
+    before the first heading show as `(preamble)`. In JSON, every section also has `own`, \
+    its tasks outside subsections."
+    )]
+    Stats(TasksStatsArgs),
+}
+
+#[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools, reason = "independent clap flags")]
+pub struct TasksStatsArgs {
+    /// Also count the tasks of each heading section.
+    #[arg(long)]
+    pub toc: bool,
+    /// With --toc: only headings up to this level start a section.
+    #[arg(long, value_name = "N", requires = "toc",
+          value_parser = clap::value_parser!(u8).range(1..=6))]
+    pub depth: Option<u8>,
+    /// Emit per-file and total counts as JSON.
+    #[arg(long)]
+    pub json: bool,
+    /// Treat markers that differ only in case (`[x]`/`[X]`) as different statuses.
+    #[arg(long)]
+    pub case_sensitive: bool,
+    /// Exit 1 if any open task (`[ ]`) remains.
+    #[arg(long)]
+    pub check: bool,
     #[command(flatten)]
     pub inputs: Inputs,
 }

@@ -1,0 +1,10 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: "Mrq::new().stdout(&[\"plan.md\"], None)"
+---
+open   2
+done   3
+[-]    1
+[/]    1
+[?]    1
+total  8

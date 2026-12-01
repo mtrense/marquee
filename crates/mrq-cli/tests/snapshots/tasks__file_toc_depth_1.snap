@@ -1,0 +1,8 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: "Mrq::new().stdout(&[\"--toc\", \"--depth\", \"1\", \"plan.md\"], None)"
+---
+section  open  done  [-]  [/]  [?]  total
+Plan        2     2    1    1    1      7
+Later       0     1    0    0    0      1
+total       2     3    1    1    1      8

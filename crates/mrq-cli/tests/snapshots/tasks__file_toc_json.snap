@@ -1,0 +1,183 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: "mrq.stdout(&[\"--json\", \"--toc\", \"plan.md\"], None)"
+---
+{
+  "files": [
+    {
+      "file": "plan.md",
+      "tasks": {
+        "open": 2,
+        "done": 3,
+        "-": 1,
+        "/": 1,
+        "?": 1
+      },
+      "total": 8,
+      "preamble": {
+        "open": 0,
+        "done": 0
+      },
+      "sections": [
+        {
+          "level": 1,
+          "text": "Plan",
+          "slug": "plan",
+          "position": {
+            "start": {
+              "line": 1,
+              "column": 1,
+              "offset": 0
+            },
+            "end": {
+              "line": 1,
+              "column": 7,
+              "offset": 6
+            }
+          },
+          "tasks": {
+            "open": 2,
+            "done": 2,
+            "-": 1,
+            "/": 1,
+            "?": 1
+          },
+          "total": 7,
+          "own": {
+            "open": 1,
+            "done": 0
+          },
+          "sections": [
+            {
+              "level": 2,
+              "text": "M1",
+              "slug": "m1",
+              "position": {
+                "start": {
+                  "line": 5,
+                  "column": 1,
+                  "offset": 37
+                },
+                "end": {
+                  "line": 5,
+                  "column": 6,
+                  "offset": 42
+                }
+              },
+              "tasks": {
+                "open": 1,
+                "done": 2,
+                "-": 1,
+                "/": 1,
+                "?": 1
+              },
+              "total": 6,
+              "own": {
+                "open": 1,
+                "done": 2,
+                "-": 1,
+                "?": 1
+              },
+              "sections": [
+                {
+                  "level": 3,
+                  "text": "Details",
+                  "slug": "details",
+                  "position": {
+                    "start": {
+                      "line": 13,
+                      "column": 1,
+                      "offset": 134
+                    },
+                    "end": {
+                      "line": 13,
+                      "column": 12,
+                      "offset": 145
+                    }
+                  },
+                  "tasks": {
+                    "open": 0,
+                    "done": 0,
+                    "/": 1
+                  },
+                  "total": 1,
+                  "own": {
+                    "open": 0,
+                    "done": 0,
+                    "/": 1
+                  },
+                  "sections": []
+                }
+              ]
+            },
+            {
+              "level": 2,
+              "text": "M2",
+              "slug": "m2",
+              "position": {
+                "start": {
+                  "line": 17,
+                  "column": 1,
+                  "offset": 166
+                },
+                "end": {
+                  "line": 17,
+                  "column": 6,
+                  "offset": 171
+                }
+              },
+              "tasks": {
+                "open": 0,
+                "done": 0
+              },
+              "total": 0,
+              "own": {
+                "open": 0,
+                "done": 0
+              },
+              "sections": []
+            }
+          ]
+        },
+        {
+          "level": 1,
+          "text": "Later",
+          "slug": "later",
+          "position": {
+            "start": {
+              "line": 25,
+              "column": 1,
+              "offset": 238
+            },
+            "end": {
+              "line": 25,
+              "column": 8,
+              "offset": 245
+            }
+          },
+          "tasks": {
+            "open": 0,
+            "done": 1
+          },
+          "total": 1,
+          "own": {
+            "open": 0,
+            "done": 1
+          },
+          "sections": []
+        }
+      ]
+    }
+  ],
+  "total": {
+    "files": 1,
+    "tasks": {
+      "open": 2,
+      "done": 3,
+      "-": 1,
+      "/": 1,
+      "?": 1
+    },
+    "total": 8
+  }
+}

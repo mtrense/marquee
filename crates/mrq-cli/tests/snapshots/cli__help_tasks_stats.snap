@@ -1,0 +1,73 @@
+---
+source: crates/mrq-cli/tests/cli.rs
+expression: "stdout_of(&[\"tasks\", \"stats\", \"--help\"])"
+---
+Count tasks per status: open, done and every other marker
+
+Usage: mrq tasks stats [OPTIONS] [PATH]...
+
+Arguments:
+  [PATH]...
+          Files, directories, globs, or `-` for stdin
+
+Options:
+      --toc
+          Also count the tasks of each heading section
+
+      --depth <N>
+          With --toc: only headings up to this level start a section
+
+      --json
+          Emit per-file and total counts as JSON
+
+      --case-sensitive
+          Treat markers that differ only in case (`[x]`/`[X]`) as different statuses
+
+      --check
+          Exit 1 if any open task (`[ ]`) remains
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+      --config <PATH>
+          Use this config file instead of discovering `.mrq.yaml`
+
+      --flavor <FLAVOR>
+          Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]
+
+          Possible values:
+          - commonmark: Strict CommonMark
+          - gfm:        GitHub Flavored Markdown
+          - obsidian:   Obsidian: gfm + wikilinks, embeds, callouts, tags, math, comments
+          - mkdocs:     MkDocs: gfm + admonitions, heading attributes, definition lists, math
+
+      --color <WHEN>
+          When to use colors
+
+          Possible values:
+          - auto:   Colors when writing to a terminal and NO_COLOR is unset
+          - always: Always emit colors
+          - never:  Never emit colors
+          
+          [default: auto]
+
+      --format <FORMAT>
+          Diagnostics output format [default: human, or github when GITHUB_ACTIONS=true]
+
+          Possible values:
+          - human:  Human-readable, with source snippets
+          - json:   A single JSON array
+          - ndjson: One JSON object per line
+          - sarif:  SARIF 2.1.0
+          - github: GitHub Actions workflow annotations
+
+  -q, --quiet...
+          Print less output; repeat for even less
+
+  -v, --verbose...
+          Print more output; repeat for even more
+
+`[ ]` is open and `[x]` done; every other marker (`[-]`, `[?]`, …) is a status of its own. List items starting with such a marker count as tasks in every flavor. Markers are compared ignoring case unless --case-sensitive, which also counts `[X]` apart from done.
+
+With --toc, a task belongs to the section of the closest heading before it, and each section counts its subsections too; sections without tasks are left out, and tasks before the first heading show as `(preamble)`. In JSON, every section also has `own`, its tasks outside subsections.

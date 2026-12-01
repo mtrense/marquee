@@ -21,6 +21,7 @@ const FREE_FORM: &[(&str, &str)] = &[
     ("mrq merge", "title"),
     ("mrq split", "depth"),
     ("mrq stats", "wpm"),
+    ("mrq tasks stats", "depth"),
 ];
 
 /// Path arguments that take files and directories alike, so `ValueHint::AnyPath` is

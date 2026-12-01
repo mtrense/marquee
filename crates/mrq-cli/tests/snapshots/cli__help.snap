@@ -17,6 +17,7 @@ Commands:
   interpolate  Expand `mrq:include` directives
   split        Split a file into one file per section
   stats        Count words, headings, links, code blocks, tasks and more
+  tasks        Work with task list items (`- [ ]`, `- [x]`, `- [-]`, …)
   diff         Structural, semantic diff of two documents
   show         Browse files in an interactive viewer
   lsp          Run the language server on stdio

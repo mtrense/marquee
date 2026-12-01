@@ -34,8 +34,9 @@ use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::Slashed;
-use crate::ast::{Admonition, Callout, Event, Link, NodeKind, TaskState, WikiLink};
+use crate::ast::{Admonition, Callout, Event, Link, NodeKind, WikiLink};
 use crate::document::Document;
+use crate::tasks::{TaskOptions, TaskStatus};
 
 /// What [`Counts::of`] counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -143,7 +144,8 @@ pub struct CodeBlockCounts {
     pub languages: BTreeMap<String, u64>,
 }
 
-/// Task list items, in [`Counts::tasks`]. Custom states (`[-]`, `[?]`) are neither.
+/// Task list items, in [`Counts::tasks`], classified as by [`crate::tasks`] with the
+/// default options. Custom states (`[-]`, `[?]`) are neither.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TaskCounts {
     /// `[ ]`
@@ -182,10 +184,10 @@ impl Counts {
                         *count += 1;
                     }
                 }
-                NodeKind::ListItem(item) => match item.task {
-                    Some(TaskState::Open) => counts.tasks.open += 1,
-                    Some(TaskState::Done) => counts.tasks.done += 1,
-                    Some(TaskState::Other(_)) | None => {}
+                NodeKind::ListItem(_) => match TaskStatus::of(doc, id, &TaskOptions::new()) {
+                    Some(TaskStatus::Open) => counts.tasks.open += 1,
+                    Some(TaskStatus::Done) => counts.tasks.done += 1,
+                    Some(TaskStatus::Other(_)) | None => {}
                 },
                 NodeKind::CodeBlock(code) => {
                     counts.code_blocks.total += 1;

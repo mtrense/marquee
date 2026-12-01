@@ -32,10 +32,14 @@ mod render;
 mod show;
 mod split;
 mod stats;
+mod tasks;
 mod toc;
 mod validate;
 
-use cli::{Cli, ColorChoice, Command, ConfigCommand, DiagnosticFormat, Flavor, GlobalArgs, Inputs};
+use cli::{
+    Cli, ColorChoice, Command, ConfigCommand, DiagnosticFormat, Flavor, GlobalArgs, Inputs,
+    TasksCommand,
+};
 
 /// Exit code for usage, configuration and I/O errors.
 const EXIT_USAGE: u8 = 2;
@@ -78,6 +82,12 @@ pub fn run(cli: Cli) -> ExitCode {
                 return ExitCode::from(EXIT_USAGE);
             };
             stats::run(&args, &inputs, &options)
+        }
+        Command::Tasks(TasksCommand::Stats(args)) => {
+            let Some((options, inputs)) = prepare(&cli.global, &args.inputs, true) else {
+                return ExitCode::from(EXIT_USAGE);
+            };
+            tasks::stats(&args, &inputs, &options)
         }
         Command::Query(args) => {
             // Compiled first, so a bad query fails before any input is resolved or read.
