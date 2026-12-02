@@ -1,0 +1,10 @@
+---
+source: crates/mrq-cli/tests/tasks.rs
+expression: out
+---
+[1msection      [33mopen[39m  [32mdone[39m  [36m[-][39m  [36m[/][39m  [36m[?][39m  total[22m
+[2mPlan            [33m2[39m     [32m2[39m    [36m1[39m    [36m1[39m    [36m1[39m      7[22m
+[2m  M1            [33m1[39m     [32m2[39m    [36m1[39m    [36m1[39m    [36m1[39m      6[22m
+    Details     0     0    0    [36m1[39m    0      1
+Later           0     [32m1[39m    0    0    0      1
+[2mtotal           [33m2[39m     [32m3[39m    [36m1[39m    [36m1[39m    [36m1[39m      8[22m

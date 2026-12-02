@@ -1,7 +1,8 @@
 //! Task list items (`- [ ]`, `- [x]`, custom markers such as `- [-]`) counted by
 //! status: a [`Tally`] of one document ([`tally`]), the same per heading section
 //! ([`outline`]), and a [`TaskReport`] over several documents as printed by
-//! `mrq tasks stats` (JSON via serde, text via [`TaskReport::text`]).
+//! `mrq tasks stats` (JSON via serde, text via [`TaskReport::text`] or, with ANSI colors,
+//! [`TaskReport::text_colored`]).
 //!
 //! ```
 //! use mrq_core::Document;
@@ -415,28 +416,119 @@ impl TaskReport {
     /// document that has tasks, under a `==> name <==` header, and a `==> total <==`
     /// block of status lines.
     pub fn text(&self) -> String {
+        self.text_colored(false)
+    }
+
+    /// [`text`](Self::text), with ANSI colors if `color`: headers bold, nonzero counts
+    /// (and status labels) yellow for open, green for done and cyan for other markers,
+    /// and lines that sum up other lines dimmed (`total` lines, section rows with
+    /// subsection rows, the `==> total <==` block).
+    pub fn text_colored(&self, color: bool) -> String {
         if let [file] = &self.files[..] {
-            return file_text(file);
+            return render_table(&file_rows(file), color);
         }
         let mut blocks: Vec<String> = self
             .files
             .iter()
             .filter(|file| file.total > 0)
-            .map(|file| format!("==> {} <==\n{}", file.name, file_text(file)))
+            .map(|file| {
+                let mut rows = vec![Row::header(format!("==> {} <==", file.name))];
+                rows.extend(file_rows(file));
+                render_table(&rows, color)
+            })
             .collect();
-        blocks.push(format!(
-            "==> total <==\n{}",
-            status_lines(&self.total.tasks)
-        ));
+        let mut rows = vec![Row::header("==> total <==".to_owned()).dim()];
+        rows.extend(status_rows(&self.total.tasks).into_iter().map(Row::dim));
+        blocks.push(render_table(&rows, color));
         blocks.join("\n")
     }
 }
 
-/// The text of one document: status lines, or the section table with an outline.
-fn file_text(file: &FileTasks) -> String {
+/// Bold, dim and the status colors of [`TaskReport::text_colored`], with resets that
+/// undo only their own attribute (so a colored cell in a dimmed line stays dimmed).
+const BOLD: &str = "\x1b[1m";
+const DIM: &str = "\x1b[2m";
+const INTENSITY_RESET: &str = "\x1b[22m";
+const YELLOW: &str = "\x1b[33m";
+const GREEN: &str = "\x1b[32m";
+const CYAN: &str = "\x1b[36m";
+const FG_RESET: &str = "\x1b[39m";
+
+/// The color of `status` in [`TaskReport::text_colored`].
+fn status_color(status: TaskStatus) -> &'static str {
+    match status {
+        TaskStatus::Open => YELLOW,
+        TaskStatus::Done => GREEN,
+        TaskStatus::Other(_) => CYAN,
+    }
+}
+
+/// One cell of a text table, with an optional foreground color.
+struct Cell {
+    text: String,
+    color: Option<&'static str>,
+}
+
+impl Cell {
+    fn plain(text: String) -> Self {
+        Self { text, color: None }
+    }
+
+    /// `count` in the color of `status`, unless it is 0.
+    fn count(count: u64, status: TaskStatus) -> Self {
+        Self {
+            text: count.to_string(),
+            color: (count > 0).then(|| status_color(status)),
+        }
+    }
+}
+
+/// One line of a text table: cells, or a header spanning the line (not aligned).
+struct Row {
+    cells: Vec<Cell>,
+    /// A `==> name <==` line, kept out of the column widths.
+    spanning: bool,
+    bold: bool,
+    dim: bool,
+}
+
+impl Row {
+    fn new(cells: Vec<Cell>) -> Self {
+        Self {
+            cells,
+            spanning: false,
+            bold: false,
+            dim: false,
+        }
+    }
+
+    fn header(text: String) -> Self {
+        Self {
+            spanning: true,
+            bold: true,
+            ..Self::new(vec![Cell::plain(text)])
+        }
+    }
+
+    /// Dimmed instead of bold.
+    fn dim(self) -> Self {
+        Self {
+            dim: true,
+            bold: false,
+            ..self
+        }
+    }
+
+    fn bold(self) -> Self {
+        Self { bold: true, ..self }
+    }
+}
+
+/// The rows of one document: status lines, or the section table with an outline.
+fn file_rows(file: &FileTasks) -> Vec<Row> {
     match &file.outline {
-        None => status_lines(&file.tasks),
-        Some(outline) => section_table(outline, &file.tasks),
+        None => status_rows(&file.tasks),
+        Some(outline) => section_rows_of(outline, &file.tasks),
     }
 }
 
@@ -451,62 +543,91 @@ fn columns<'a>(tallies: impl IntoIterator<Item = &'a Tally>) -> Vec<TaskStatus> 
     statuses
 }
 
-/// `label  count` per status and a `total` line, counts right-aligned.
-fn status_lines(tally: &Tally) -> String {
-    let mut rows: Vec<Vec<String>> = columns([tally])
+/// `label  count` per status and a dimmed `total` line.
+fn status_rows(tally: &Tally) -> Vec<Row> {
+    let mut rows: Vec<Row> = columns([tally])
         .into_iter()
-        .map(|status| vec![status.label(), tally.get(status).to_string()])
+        .map(|status| {
+            let count = tally.get(status);
+            Row::new(vec![
+                Cell {
+                    text: status.label(),
+                    color: (count > 0).then(|| status_color(status)),
+                },
+                Cell::count(count, status),
+            ])
+        })
         .collect();
-    rows.push(vec!["total".to_owned(), tally.total().to_string()]);
-    render_table(&rows)
+    rows.push(
+        Row::new(vec![
+            Cell::plain("total".to_owned()),
+            Cell::plain(tally.total().to_string()),
+        ])
+        .dim(),
+    );
+    rows
 }
 
 /// The `--toc` table of one document.
-fn section_table(outline: &Outline, tasks: &Tally) -> String {
+fn section_rows_of(outline: &Outline, tasks: &Tally) -> Vec<Row> {
     let statuses = columns([tasks]);
     let row = |name: String, tally: &Tally| {
-        let mut row = vec![name];
-        row.extend(statuses.iter().map(|&status| tally.get(status).to_string()));
-        row.push(tally.total().to_string());
-        row
+        let mut cells = vec![Cell::plain(name)];
+        cells.extend(
+            statuses
+                .iter()
+                .map(|&status| Cell::count(tally.get(status), status)),
+        );
+        cells.push(Cell::plain(tally.total().to_string()));
+        Row::new(cells)
     };
-    let mut header = vec!["section".to_owned()];
-    header.extend(statuses.iter().map(|status| status.label()));
-    header.push("total".to_owned());
-    let mut rows = vec![header];
+    let mut header = vec![Cell::plain("section".to_owned())];
+    header.extend(statuses.iter().map(|&status| Cell {
+        text: status.label(),
+        color: Some(status_color(status)),
+    }));
+    header.push(Cell::plain("total".to_owned()));
+    let mut rows = vec![Row::new(header).bold()];
     if !outline.preamble.is_empty() {
         rows.push(row("(preamble)".to_owned(), &outline.preamble));
     }
     section_rows(&outline.sections, 0, &mut rows, &row);
-    rows.push(row("total".to_owned(), tasks));
-    render_table(&rows)
+    rows.push(row("total".to_owned(), tasks).dim());
+    rows
 }
 
-/// Rows of the `sections` that have tasks and their subsections, indented by `depth`.
+/// Rows of the `sections` that have tasks and their subsections, indented by `depth`;
+/// rows followed by subsection rows are sums and dimmed.
 fn section_rows(
     sections: &[Section],
     depth: usize,
-    rows: &mut Vec<Vec<String>>,
-    row: &impl Fn(String, &Tally) -> Vec<String>,
+    rows: &mut Vec<Row>,
+    row: &impl Fn(String, &Tally) -> Row,
 ) {
     for section in sections.iter().filter(|section| section.total > 0) {
-        rows.push(row(
+        let mut line = row(
             format!("{}{}", "  ".repeat(depth), section.text),
             &section.tasks,
-        ));
+        );
+        if section.sections.iter().any(|sub| sub.total > 0) {
+            line = line.dim();
+        }
+        rows.push(line);
         section_rows(&section.sections, depth + 1, rows, row);
     }
 }
 
 /// Lays out `rows` with two spaces between columns: the first left-aligned, the others
-/// right-aligned; no trailing whitespace.
-fn render_table(rows: &[Vec<String>]) -> String {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+/// right-aligned; no trailing whitespace. Spanning rows are written as they are. With
+/// `color`, cells get their colors and rows their bold or dim.
+fn render_table(rows: &[Row], color: bool) -> String {
+    let aligned = || rows.iter().filter(|row| !row.spanning);
+    let columns = aligned().map(|row| row.cells.len()).max().unwrap_or(0);
     let widths: Vec<usize> = (0..columns)
         .map(|col| {
-            rows.iter()
-                .filter_map(|row| row.get(col))
-                .map(|cell| cell.chars().count())
+            aligned()
+                .filter_map(|row| row.cells.get(col))
+                .map(|cell| cell.text.chars().count())
                 .max()
                 .unwrap_or(0)
         })
@@ -514,15 +635,42 @@ fn render_table(rows: &[Vec<String>]) -> String {
     let mut out = String::new();
     for row in rows {
         let mut line = String::new();
-        for (col, cell) in row.iter().enumerate() {
-            let width = widths[col];
+        let last = row.cells.len().saturating_sub(1);
+        for (col, cell) in row.cells.iter().enumerate() {
+            let width = if row.spanning { 0 } else { widths[col] };
+            let pad = width.saturating_sub(cell.text.chars().count());
+            let paint = |line: &mut String| match cell.color.filter(|_| color) {
+                Some(fg) => {
+                    let _ = write!(line, "{fg}{}{FG_RESET}", cell.text);
+                }
+                None => line.push_str(&cell.text),
+            };
             if col == 0 {
-                let _ = write!(line, "{cell:<width$}");
+                paint(&mut line);
+                if col != last {
+                    line.extend(std::iter::repeat_n(' ', pad));
+                }
             } else {
-                let _ = write!(line, "  {cell:>width$}");
+                line.push_str("  ");
+                line.extend(std::iter::repeat_n(' ', pad));
+                paint(&mut line);
             }
         }
-        out.push_str(line.trim_end());
+        let style = if !color {
+            None
+        } else if row.bold {
+            Some(BOLD)
+        } else if row.dim {
+            Some(DIM)
+        } else {
+            None
+        };
+        match style {
+            Some(style) => {
+                let _ = write!(out, "{style}{line}{INTENSITY_RESET}");
+            }
+            None => out.push_str(&line),
+        }
         out.push('\n');
     }
     out
@@ -625,6 +773,37 @@ mod tests {
              Done           0     1    0      1\n\
              total          2     3    1      6\n"
         );
+    }
+
+    #[test]
+    fn colored_text_dims_sums() {
+        let doc = Document::parse(PLAN);
+        let options = TaskOptions::new();
+        let mut report = TaskReport::new();
+        report.push(&doc, tally(&doc, &options), None);
+        assert_eq!(
+            report.text_colored(true),
+            "\x1b[33mopen\x1b[39m   \x1b[33m2\x1b[39m\n\
+             \x1b[32mdone\x1b[39m   \x1b[32m3\x1b[39m\n\
+             \x1b[36m[-]\x1b[39m    \x1b[36m1\x1b[39m\n\
+             \x1b[2mtotal  6\x1b[22m\n"
+        );
+
+        let mut report = TaskReport::new();
+        report.push(
+            &doc,
+            tally(&doc, &options),
+            Some(outline(&doc, &options, None)),
+        );
+        let text = report.text_colored(true);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].starts_with("\x1b[1msection"));
+        assert!(!lines[1].starts_with("\x1b[2m"), "preamble is no sum");
+        assert!(lines[2].starts_with("\x1b[2mPlan"));
+        assert!(lines[3].starts_with("\x1b[2m  M1"));
+        assert!(lines[4].starts_with("    Deep"), "a leaf is no sum");
+        assert!(lines[5].starts_with("Done"));
+        assert!(lines[6].starts_with("\x1b[2mtotal"));
     }
 
     #[test]

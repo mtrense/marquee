@@ -401,7 +401,7 @@ mrq stats --wpm 180 book.md
 
 `mrq tasks stats` counts task list items per status: `[ ]` open, `[x]` done, and every other marker (`[-]`, `[?]`, `[/]`, …) as its own status. A list item that starts with such a marker counts as a task in every flavor. Markers are compared ignoring case (`[X]` is done, `[A]` counts with `[a]`), unless you pass `--case-sensitive`. Nested tasks count like any other task.
 
-`--toc` also counts per heading section: a task belongs to the closest heading before it, each section's counts include its subsections, sections without tasks are left out, and tasks before the first heading show as `(preamble)`. `--depth N` limits which headings start a section. With several files, each file that has tasks gets a `==> path <==` block, followed by a `==> total <==` block. `--json` gives per-file and total counts, plus per-section `own` counts with `--toc`. `--check` exits 1 if any open task remains.
+`--toc` also counts per heading section: a task belongs to the closest heading before it, each section's counts include its subsections, sections without tasks are left out, and tasks before the first heading show as `(preamble)`. `--depth N` limits which headings start a section. With several files, each file that has tasks gets a `==> path <==` block, followed by a `==> total <==` block. `--json` gives per-file and total counts, plus per-section `own` counts with `--toc`. `--check` exits 1 if any open task remains. On a terminal (or with `--color always`), counts are colored by status and lines that sum up other lines (totals, sections with subsections) are dimmed.
 
 ```sh
 mrq tasks stats PLAN.md

@@ -87,7 +87,7 @@ pub fn run(cli: Cli) -> ExitCode {
             let Some((options, inputs)) = prepare(&cli.global, &args.inputs, true) else {
                 return ExitCode::from(EXIT_USAGE);
             };
-            tasks::stats(&args, &inputs, &options)
+            tasks::stats(&args, &inputs, &options, stdout_color(&cli.global))
         }
         Command::Query(args) => {
             // Compiled first, so a bad query fails before any input is resolved or read.
@@ -297,6 +297,17 @@ fn emit_diagnostics(diagnostics: &[Diagnostic], files: &[SourceFile], global: &G
     let stderr = io::stderr();
     let is_terminal = stderr.is_terminal();
     emit_diagnostics_to(&mut stderr.lock(), is_terminal, diagnostics, files, global);
+}
+
+/// Whether to color stdout: `--color`, else only on a terminal without `NO_COLOR`.
+pub(crate) fn stdout_color(global: &GlobalArgs) -> bool {
+    match global.color {
+        ColorChoice::Always => true,
+        ColorChoice::Never => false,
+        ColorChoice::Auto => {
+            HumanStyle::detect(io::stdout().is_terminal(), |key| env::var(key).ok()).color
+        }
+    }
 }
 
 /// Writes `diagnostics` about `files` to `out` like [`emit_diagnostics`]; colors in the

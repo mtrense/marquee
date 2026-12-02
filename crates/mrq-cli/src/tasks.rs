@@ -13,13 +13,18 @@ use crate::cli::TasksStatsArgs;
 /// Exit code of `--check` when an open task remains.
 const EXIT_OPEN: u8 = 1;
 
-/// Prints the [`TaskReport`] of every input ([`TaskReport::text`], or with `--json` an
-/// object with `files` and `total`).
+/// Prints the [`TaskReport`] of every input ([`TaskReport::text_colored`] with `color`,
+/// or with `--json` an object with `files` and `total`).
 ///
 /// Inputs that cannot be read are reported on stderr and skipped, and make the exit
 /// code 2; the others are still counted and printed. Otherwise `--check` exits 1 if any
 /// input has an open task.
-pub fn stats(args: &TasksStatsArgs, inputs: &[Input], options: &DocumentOptions) -> ExitCode {
+pub fn stats(
+    args: &TasksStatsArgs,
+    inputs: &[Input],
+    options: &DocumentOptions,
+    color: bool,
+) -> ExitCode {
     let task_options = TaskOptions::new().case_sensitive(args.case_sensitive);
     let mut report = TaskReport::new();
     let mut failed = false;
@@ -43,7 +48,7 @@ pub fn stats(args: &TasksStatsArgs, inputs: &[Input], options: &DocumentOptions)
         json.push('\n');
         json
     } else {
-        report.text()
+        report.text_colored(color)
     };
     let _ = io::stdout().lock().write_all(text.as_bytes());
     if failed {

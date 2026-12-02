@@ -69,6 +69,12 @@ fn file_text() {
 }
 
 #[test]
+fn color_always_dims_sums() {
+    let out = Mrq::new().stdout(&["--color", "always", "--toc", "plan.md"], None);
+    insta::assert_snapshot!("file_toc_color", out);
+}
+
+#[test]
 fn file_toc() {
     insta::assert_snapshot!("file_toc", Mrq::new().stdout(&["--toc", "plan.md"], None));
 }

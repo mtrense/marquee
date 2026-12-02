@@ -3,22 +3,20 @@
 //! `git difftool -x 'mrq diff'`, which passes two temp files (`/dev/null` for a side
 //! that does not exist).
 
-use std::env;
 use std::fmt::Write as _;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use mrq_core::Document;
 use mrq_core::Slashed as _;
-use mrq_core::diag::HumanStyle;
 use mrq_core::diff::{self, Block, BlockOp, DiffOptions, DocDiff, SectionDiff, SectionSide};
 use mrq_core::diff::{SectionStatus, WordOp};
 use mrq_core::input::{Input, InputError};
 use mrq_core::source::SourceFile;
 use serde::Serialize;
 
-use crate::cli::{ColorChoice, DiffArgs, GlobalArgs};
+use crate::cli::{DiffArgs, GlobalArgs};
 use crate::{EXIT_USAGE, document_options, load_config, report_config_error};
 
 /// Exit code for a non-empty diff.
@@ -76,7 +74,7 @@ pub fn command(args: &DiffArgs, global: &GlobalArgs) -> ExitCode {
     let text = if args.json {
         json(&diff, &names)
     } else {
-        human(&diff, &names, color(global))
+        human(&diff, &names, crate::stdout_color(global))
     };
     let _ = io::stdout().lock().write_all(text.as_bytes());
     if diff.is_empty() {
@@ -104,17 +102,6 @@ fn name(path: &Path) -> String {
         "<stdin>".to_owned()
     } else {
         path.slashed()
-    }
-}
-
-/// Whether to color stdout: `--color`, else only on a terminal without `NO_COLOR`.
-fn color(global: &GlobalArgs) -> bool {
-    match global.color {
-        ColorChoice::Always => true,
-        ColorChoice::Never => false,
-        ColorChoice::Auto => {
-            HumanStyle::detect(io::stdout().is_terminal(), |key| env::var(key).ok()).color
-        }
     }
 }
 
