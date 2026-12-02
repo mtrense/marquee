@@ -421,7 +421,7 @@ impl TaskReport {
 
     /// [`text`](Self::text), with ANSI colors if `color`: headers bold, nonzero counts
     /// (and status labels) yellow for open, green for done and cyan for other markers,
-    /// and lines that sum up other lines dimmed (`total` lines, section rows with
+    /// in bright variants for counts that are not sums, and lines that sum up other lines dimmed (`total` lines, section rows with
     /// subsection rows, the `==> total <==` block).
     pub fn text_colored(&self, color: bool) -> String {
         if let [file] = &self.files[..] {
@@ -454,6 +454,16 @@ const GREEN: &str = "\x1b[32m";
 const CYAN: &str = "\x1b[36m";
 const FG_RESET: &str = "\x1b[39m";
 
+/// The bright variant of a status color, for counts that are not sums.
+fn bright(fg: &'static str) -> &'static str {
+    match fg {
+        YELLOW => "\x1b[93m",
+        GREEN => "\x1b[92m",
+        CYAN => "\x1b[96m",
+        other => other,
+    }
+}
+
 /// The color of `status` in [`TaskReport::text_colored`].
 fn status_color(status: TaskStatus) -> &'static str {
     match status {
@@ -467,11 +477,17 @@ fn status_color(status: TaskStatus) -> &'static str {
 struct Cell {
     text: String,
     color: Option<&'static str>,
+    /// A count, shown in the [`bright`] color unless its row is dimmed (a sum).
+    count: bool,
 }
 
 impl Cell {
     fn plain(text: String) -> Self {
-        Self { text, color: None }
+        Self {
+            text,
+            color: None,
+            count: false,
+        }
     }
 
     /// `count` in the color of `status`, unless it is 0.
@@ -479,6 +495,7 @@ impl Cell {
         Self {
             text: count.to_string(),
             color: (count > 0).then(|| status_color(status)),
+            count: true,
         }
     }
 }
@@ -551,8 +568,8 @@ fn status_rows(tally: &Tally) -> Vec<Row> {
             let count = tally.get(status);
             Row::new(vec![
                 Cell {
-                    text: status.label(),
                     color: (count > 0).then(|| status_color(status)),
+                    ..Cell::plain(status.label())
                 },
                 Cell::count(count, status),
             ])
@@ -583,8 +600,8 @@ fn section_rows_of(outline: &Outline, tasks: &Tally) -> Vec<Row> {
     };
     let mut header = vec![Cell::plain("section".to_owned())];
     header.extend(statuses.iter().map(|&status| Cell {
-        text: status.label(),
         color: Some(status_color(status)),
+        ..Cell::plain(status.label())
     }));
     header.push(Cell::plain("total".to_owned()));
     let mut rows = vec![Row::new(header).bold()];
@@ -619,7 +636,8 @@ fn section_rows(
 
 /// Lays out `rows` with two spaces between columns: the first left-aligned, the others
 /// right-aligned; no trailing whitespace. Spanning rows are written as they are. With
-/// `color`, cells get their colors and rows their bold or dim.
+/// `color`, cells get their colors (counts outside dimmed rows bright) and rows their
+/// bold or dim.
 fn render_table(rows: &[Row], color: bool) -> String {
     let aligned = || rows.iter().filter(|row| !row.spanning);
     let columns = aligned().map(|row| row.cells.len()).max().unwrap_or(0);
@@ -639,7 +657,14 @@ fn render_table(rows: &[Row], color: bool) -> String {
         for (col, cell) in row.cells.iter().enumerate() {
             let width = if row.spanning { 0 } else { widths[col] };
             let pad = width.saturating_sub(cell.text.chars().count());
-            let paint = |line: &mut String| match cell.color.filter(|_| color) {
+            let fg = cell.color.filter(|_| color).map(|fg| {
+                if cell.count && !row.dim {
+                    bright(fg)
+                } else {
+                    fg
+                }
+            });
+            let paint = |line: &mut String| match fg {
                 Some(fg) => {
                     let _ = write!(line, "{fg}{}{FG_RESET}", cell.text);
                 }
@@ -783,9 +808,9 @@ mod tests {
         report.push(&doc, tally(&doc, &options), None);
         assert_eq!(
             report.text_colored(true),
-            "\x1b[33mopen\x1b[39m   \x1b[33m2\x1b[39m\n\
-             \x1b[32mdone\x1b[39m   \x1b[32m3\x1b[39m\n\
-             \x1b[36m[-]\x1b[39m    \x1b[36m1\x1b[39m\n\
+            "\x1b[33mopen\x1b[39m   \x1b[93m2\x1b[39m\n\
+             \x1b[32mdone\x1b[39m   \x1b[92m3\x1b[39m\n\
+             \x1b[36m[-]\x1b[39m    \x1b[96m1\x1b[39m\n\
              \x1b[2mtotal  6\x1b[22m\n"
         );
 
@@ -802,6 +827,8 @@ mod tests {
         assert!(lines[2].starts_with("\x1b[2mPlan"));
         assert!(lines[3].starts_with("\x1b[2m  M1"));
         assert!(lines[4].starts_with("    Deep"), "a leaf is no sum");
+        assert!(lines[4].contains("\x1b[92m1"), "its counts are bright");
+        assert!(lines[2].contains("\x1b[32m2"), "a sum's counts are not");
         assert!(lines[5].starts_with("Done"));
         assert!(lines[6].starts_with("\x1b[2mtotal"));
     }
