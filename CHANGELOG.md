@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- `mrq tasks stats` counts tasks per status (open, done and custom markers such as `[-]` and `[?]`) per file and in total, as text or JSON. `--toc` breaks the counts down by heading section (with `--depth`), `--case-sensitive` keeps `[x]` and `[X]` apart, and `--check` exits 1 while open tasks remain.
+- `mrq config init` writes a commented reference config with every setting at its default. It writes to `.mrq.yaml` in the current directory (`--project`, the default), to the user config (`--user`), or to the global `--config` path. It won't overwrite an existing file unless you pass `--force`.
+
+### Changed
+
+- `mrq tasks stats` output is colored by status: open is yellow, done is green, and other markers are cyan. The `--toc` header is bold. Lines that sum other lines are dimmed, and counts that aren't sums use brighter colors. Color follows `--color` and `NO_COLOR`, and JSON is never colored.
+- `mrq stats` now classifies tasks the same way as `mrq tasks stats`.
+
 ## [0.3.0] - 2026-11-14
 
 ### Added
