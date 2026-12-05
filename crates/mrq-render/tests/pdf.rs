@@ -250,6 +250,17 @@ fn escaped_text_survives_the_round_trip() {
 }
 
 #[test]
+fn parentheses_after_inline_calls_stay_text() {
+    let src = "`a`(b.c) **d**(e | f's) [g](https://h.i)(j.k) ~~l~~(m) n(o)\n";
+    let doc = Document::parse(src);
+    let pdf = renderer(&paper()).render(&doc).unwrap();
+    assert_eq!(
+        compact(&text_of(&pdf)),
+        compact("a(b.c) d(e | f's) g(j.k) l(m) n(o)")
+    );
+}
+
+#[test]
 fn line_starts_cannot_become_typst_blocks() {
     let src = "a\n= b\n/ e: f\n2\\. g\n-c\n+d\n";
     let doc = Document::parse(src);

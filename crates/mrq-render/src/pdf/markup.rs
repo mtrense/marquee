@@ -154,7 +154,16 @@ impl<'a> Writer<'a> {
         self.out.push_str(text);
     }
 
+    /// Text as markup. A `(` right after an inline `#call(…)` or `#call[…]` would be
+    /// parsed as more arguments to it, so it gets a backslash there.
     fn text(&mut self, text: &str) {
+        let text = match text.strip_prefix('(') {
+            Some(rest) if self.out.ends_with([')', ']']) => {
+                self.out.push_str("\\(");
+                rest
+            }
+            _ => text,
+        };
         push_text(&mut self.out, text);
     }
 
