@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-11
+
+### Fixed
+
+- PDF output no longer fails to compile when inline code is directly followed by an opening parenthesis, such as `code`(a.b). The parenthesis is now escaped so Typst doesn't read it as extra call arguments.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
