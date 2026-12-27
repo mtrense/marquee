@@ -7,6 +7,8 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use mrq_core::Document;
 use mrq_core::Slashed;
@@ -16,6 +18,7 @@ use mrq_core::document::DocumentOptions;
 use mrq_core::input::Input;
 use mrq_core::source::SourceFile;
 use mrq_core::transform::{MergeOptions, merge};
+use mrq_core::watch::{Changes, FileWatcher, Watch as _};
 use mrq_render::Theme;
 use mrq_render::ansi::{self, AnsiOptions, AnsiRenderer, Capabilities};
 use mrq_render::diagram::{DiagramCache, DiagramHook, Registry};
@@ -28,6 +31,9 @@ use crate::cli::{ColorChoice, GlobalArgs, RenderArgs, RenderFormat};
 
 /// One output file (`None`: stdout or `--out`) and its bytes.
 type Output = (Option<PathBuf>, Vec<u8>);
+
+/// How often `--watch` looks for changed files.
+const POLL: Duration = Duration::from_millis(50);
 
 /// `mrq render`: loads the configuration and the inputs, then [`run`]s. With `-o md`,
 /// `--flavor` is the target flavor, so it is not the input flavor.
@@ -55,6 +61,10 @@ pub fn command(args: &RenderArgs, global: &GlobalArgs) -> ExitCode {
 /// `--out-dir`, the output is a new file in the temp directory named after the inputs,
 /// with its links rebased to work from there (also for a single input).
 ///
+/// With `--watch`, it then keeps running and renders to the same files again, without
+/// opening them, whenever an input changes; see [`Watcher`]. Only a failure of the first
+/// render ends it.
+///
 /// Each file written is reported on stderr as `INPUT -> OUTPUT`, one line per input that
 /// went into it, unless `--quiet`; nothing is reported for stdout.
 ///
@@ -69,6 +79,18 @@ fn run(
     loaded: &LoadedConfig,
     global: &GlobalArgs,
 ) -> ExitCode {
+    // Before the first render, so that no change after it is missed.
+    let watcher = if args.watch {
+        match Watcher::new(args, inputs) {
+            Ok(watcher) => Some(watcher),
+            Err(message) => {
+                report(&message);
+                return usage();
+            }
+        }
+    } else {
+        None
+    };
     // `--open` without a destination writes to a temporary file, which is kept for the
     // app to read; it is removed again if nothing gets written to it.
     let temp = if args.open && args.out.is_none() && args.out_dir.is_none() {
@@ -82,17 +104,107 @@ fn run(
     } else {
         None
     };
-    let code = render_to(args, inputs, options, loaded, global, temp.as_deref());
+    let render = |open| render_to(args, inputs, options, loaded, global, temp.as_deref(), open);
+    let code = render(args.open);
     if let Some(temp) = &temp
         && code != ExitCode::SUCCESS
         && fs::metadata(temp).is_ok_and(|meta| meta.len() == 0)
     {
         let _ = fs::remove_file(temp);
     }
+    if let Some(mut watcher) = watcher
+        && code == ExitCode::SUCCESS
+    {
+        if global.quiet == 0 {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "watching for changes, press Ctrl-C to stop"
+            );
+        }
+        loop {
+            watcher.wait();
+            // A failure is reported; the next change may fix it.
+            render(false);
+        }
+    }
     code
 }
 
-/// [`run`] with `temp` as the `--out` file if there is one.
+/// The inputs of `--watch` and their text when they were last rendered.
+struct Watcher {
+    paths: Vec<PathBuf>,
+    /// `None` for a file that could not be read.
+    texts: Vec<Option<Vec<u8>>>,
+    changes: Changes,
+    /// Keeps the changes coming.
+    _files: FileWatcher,
+}
+
+impl Watcher {
+    /// Watches `inputs` from now on; an error message if one is stdin, would be
+    /// overwritten by the output (each render would cause the next), or cannot be watched.
+    fn new(args: &RenderArgs, inputs: &[Input]) -> Result<Self, String> {
+        let paths = inputs
+            .iter()
+            .map(|input| input.path().map(Path::to_path_buf))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("stdin cannot be watched; pass files with --watch")?;
+        let outputs = match &args.out_dir {
+            Some(dir) => output_names(inputs, dir, args.output)?,
+            None => args.out.iter().cloned().collect(),
+        };
+        let outputs: Vec<PathBuf> = outputs
+            .iter()
+            .filter_map(|path| path.canonicalize().ok())
+            .collect();
+        let cannot_watch = |err: &dyn std::fmt::Display| format!("cannot watch for changes: {err}");
+        let (mut files, changes) = FileWatcher::new().map_err(|err| cannot_watch(&err))?;
+        for path in &paths {
+            if path.canonicalize().is_ok_and(|p| outputs.contains(&p)) {
+                return Err(format!(
+                    "{} is both an input and an output, which --watch cannot render",
+                    path.slashed()
+                ));
+            }
+            files.watch(path).map_err(|err| cannot_watch(&err))?;
+        }
+        Ok(Self {
+            texts: read_all(&paths),
+            paths,
+            changes,
+            _files: files,
+        })
+    }
+
+    /// Waits until the text of an input differs from the last time; a `touch` or a save
+    /// without a change does not count.
+    fn wait(&mut self) {
+        loop {
+            thread::sleep(POLL);
+            // All files that changed together are rendered once.
+            let mut changed = false;
+            while self.changes.next(Instant::now()).is_some() {
+                changed = true;
+            }
+            if !changed {
+                continue;
+            }
+            let texts = read_all(&self.paths);
+            if texts != self.texts {
+                self.texts = texts;
+                return;
+            }
+        }
+    }
+}
+
+/// The contents of `paths`, `None` for a file that cannot be read.
+fn read_all(paths: &[PathBuf]) -> Vec<Option<Vec<u8>>> {
+    paths.iter().map(|path| fs::read(path).ok()).collect()
+}
+
+/// [`run`] once, with `temp` as the `--out` file if there is one, opening the written
+/// files if `open_files`.
 fn render_to(
     args: &RenderArgs,
     inputs: &[Input],
@@ -100,6 +212,7 @@ fn render_to(
     loaded: &LoadedConfig,
     global: &GlobalArgs,
     temp: Option<&Path>,
+    open_files: bool,
 ) -> ExitCode {
     let out = args.out.as_deref().or(temp);
     let to_stdout = out.is_none() && args.out_dir.is_none();
@@ -183,7 +296,7 @@ fn render_to(
         }
         written_files.extend(path);
     }
-    if args.open {
+    if open_files {
         for path in &written_files {
             if let Err(message) = open(path) {
                 report(&format!("cannot open {}: {message}", path.slashed()));

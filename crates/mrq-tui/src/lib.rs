@@ -61,15 +61,14 @@ pub mod open;
 pub mod prompt;
 pub mod ui;
 pub mod view;
-pub mod watch;
 
 pub use app::{App, FileView, Location, Overlay, Panel};
 pub use editor::{Editor, SystemEditor};
 pub use event::{Action, Event};
 pub use graphics::Graphics;
+pub use mrq_core::watch::{self, Watch};
 pub use open::{Opener, SystemOpener};
 pub use view::{Block, DocumentView};
-pub use watch::Watch;
 
 /// How often [`run`] looks for changed files while waiting for a key.
 const POLL: Duration = Duration::from_millis(50);

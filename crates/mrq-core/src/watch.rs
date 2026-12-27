@@ -1,7 +1,7 @@
-//! Live reload: watching the open files for changes on disk. The [`Watch`] seam is what
-//! the app tells about each file it opens; [`FileWatcher`] implements it with `notify`
-//! and reports changed files to its [`Changes`], which debounces them into one
-//! [`Event::Changed`](crate::Event::Changed) per burst for the event loop.
+//! Watching files for changes on disk, for the live reload of `mrq show` and for
+//! `mrq render --watch`. The [`Watch`] seam is what the app tells about each file it
+//! opens; [`FileWatcher`] implements it with `notify` and reports changed files to its
+//! [`Changes`], which debounces them into one report per burst.
 //!
 //! Each file's directory is watched rather than the file, so a save that writes a
 //! temporary file and renames it over the original (as `w` does, and many editors) is
@@ -65,7 +65,7 @@ impl FileWatcher {
             let known = known.lock().unwrap_or_else(PoisonError::into_inner);
             for path in &event.paths {
                 if let Some(file) = known.get(path).or_else(|| known.get(&canonical(path)?)) {
-                    // The receiver is gone only when the viewer is.
+                    // The receiver is gone only when the app is.
                     let _ = sender.send(file.clone());
                 }
             }

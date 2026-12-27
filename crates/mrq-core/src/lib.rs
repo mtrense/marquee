@@ -27,6 +27,8 @@ pub mod tasks;
 pub mod toc;
 pub mod transform;
 pub mod validate;
+#[cfg(feature = "watch")]
+pub mod watch;
 
 pub use document::{Document, Workspace};
 pub use slashed::Slashed;

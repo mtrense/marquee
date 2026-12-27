@@ -563,3 +563,112 @@ fn open_failures_exit_2() {
         "the empty temp file is removed"
     );
 }
+
+// --- --watch -----------------------------------------------------------------------------
+
+#[test]
+fn watch_needs_open_and_files_that_are_not_outputs() {
+    let mrq = Mrq::new();
+    let out = mrq.output(&["--watch", "guide.md"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("--open"), "{}", stderr(&out));
+
+    let out = mrq.output(&["--open", "--watch", "-"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("stdin cannot be watched"));
+
+    let before = fs::read_to_string(mrq.path("guide.md")).unwrap();
+    for dest in [["--out", "guide.md"], ["--out-dir", "."]] {
+        let args = [&["--open", "--watch", "-o", "md"], &dest[..], &["guide.md"]].concat();
+        let out = mrq.output(&args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(
+            stderr(&out).contains("both an input and an output"),
+            "{}",
+            stderr(&out)
+        );
+    }
+    assert_eq!(fs::read_to_string(mrq.path("guide.md")).unwrap(), before);
+}
+
+/// A running `mrq`, killed when dropped (also by a failing assertion).
+#[cfg(unix)]
+struct Running(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Waits up to 20 seconds for `done`.
+#[cfg(unix)]
+fn eventually(what: &str, done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// Skipped, saying so on stderr, where a macOS sandbox does not let `FSEvents` start.
+#[cfg(unix)]
+#[test]
+fn watch_renders_again_on_changes_and_opens_once() {
+    use std::process::{Command, Stdio};
+
+    let mrq = Mrq::new();
+    let logs = tempfile::tempdir().unwrap();
+    let errors = logs.path().join("stderr");
+    let opened = logs.path().join("opened");
+    let script = logs.path().join("opener");
+    fs::write(
+        &script,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$MRQ_TEST_LOG\"\n",
+    )
+    .unwrap();
+    let child = Command::new(assert_cmd::cargo::cargo_bin("mrq"))
+        .current_dir(mrq.dir.path())
+        .env("MRQ_CONFIG_HOME", mrq.user.path())
+        .env("MRQ_CACHE_HOME", mrq.cache.path())
+        .env("MRQ_TEST_LOG", &opened)
+        .env("MRQ_OPENER", format!("sh {}", script.display()))
+        .args(["render", "--open", "--watch", "--out", "all.html"])
+        .args(["guide.md", "other.md"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&errors).unwrap())
+        .spawn()
+        .unwrap();
+    let _running = Running(child);
+    let log = || fs::read_to_string(&errors).unwrap();
+    let page = || fs::read_to_string(mrq.path("all.html")).unwrap_or_default();
+
+    eventually("the first render", || {
+        log().contains("watching for changes") || log().contains("cannot watch")
+    });
+    if cfg!(target_os = "macos") && log().contains("FSEvent") {
+        eprintln!("skipped: FSEvents is unavailable here ({})", log());
+        return;
+    }
+    assert!(!page().contains("Second version"));
+
+    fs::write(mrq.path("other.md"), "# Second version\n").unwrap();
+    eventually("a render after a write", || {
+        page().contains("Second version")
+    });
+
+    // An input that is gone is reported, and rendered again once it is back.
+    fs::remove_file(mrq.path("other.md")).unwrap();
+    eventually("an error", || log().contains("cannot read other.md"));
+    assert!(page().contains("Second version"), "the output is kept");
+    fs::write(mrq.path("new.tmp"), "# Third version\n").unwrap();
+    fs::rename(mrq.path("new.tmp"), mrq.path("other.md")).unwrap();
+    eventually("a render after a rename", || {
+        page().contains("Third version")
+    });
+
+    assert_eq!(fs::read_to_string(&opened).unwrap(), "all.html\n");
+}

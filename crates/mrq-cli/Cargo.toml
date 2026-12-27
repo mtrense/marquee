@@ -42,7 +42,7 @@ tui = ["dep:mrq-tui"]
 pdf = ["mrq-render/pdf"]
 
 [dependencies]
-mrq-core.workspace = true
+mrq-core = { workspace = true, features = ["watch"] }
 mrq-render.workspace = true
 mrq-tui = { workspace = true, optional = true }
 mrq-lsp.workspace = true

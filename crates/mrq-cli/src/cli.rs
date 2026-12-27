@@ -249,7 +249,11 @@ pub enum RenderFormat {
     (`-o json`: a list of {file, ast} objects), unless --out-dir is given. A PDF is never \
     written to a terminal.\n\n\
     --open uses `open` (macOS), `start` (Windows) or `xdg-open`, unless $MRQ_OPENER names \
-    another command (split at whitespace; the file is appended)."
+    another command (split at whitespace; the file is appended).\n\n\
+    --watch keeps running after opening the result and writes it again whenever an input \
+    file changes, until interrupted (Ctrl-C). The app is not opened again; reload the file \
+    there if it does not do so itself. The input files and the configuration are \
+    determined once, at the start."
 )]
 pub struct RenderArgs {
     /// Output format.
@@ -276,6 +280,9 @@ pub struct RenderArgs {
     /// a temporary file named after the input(s).
     #[arg(long)]
     pub open: bool,
+    /// With --open, keep running and render again whenever an input file changes.
+    #[arg(long, requires = "open")]
+    pub watch: bool,
     #[command(flatten)]
     pub inputs: Inputs,
 }
