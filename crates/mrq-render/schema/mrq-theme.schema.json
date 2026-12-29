@@ -30,6 +30,10 @@
           "important": "#813d9c",
           "warning": "#b35900",
           "caution": "#c01c28"
+        },
+        "diff": {
+          "inserted": "#1a7f37",
+          "deleted": "#c01c28"
         }
       }
     },
@@ -165,6 +169,14 @@
             "warning": "#b35900",
             "caution": "#c01c28"
           }
+        },
+        "diff": {
+          "description": "The changes `mrq render --diff` marks.",
+          "$ref": "#/$defs/DiffColors",
+          "default": {
+            "inserted": "#1a7f37",
+            "deleted": "#c01c28"
+          }
         }
       },
       "additionalProperties": false
@@ -195,6 +207,23 @@
           "default": "#b35900"
         },
         "caution": {
+          "$ref": "#/$defs/Color",
+          "default": "#c01c28"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DiffColors": {
+      "description": "`colors.diff` section. Backends that paint a background use the same color, lighter.",
+      "type": "object",
+      "properties": {
+        "inserted": {
+          "description": "New text.",
+          "$ref": "#/$defs/Color",
+          "default": "#1a7f37"
+        },
+        "deleted": {
+          "description": "Deleted text.",
           "$ref": "#/$defs/Color",
           "default": "#c01c28"
         }

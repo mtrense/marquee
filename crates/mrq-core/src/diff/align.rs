@@ -347,20 +347,20 @@ fn score((old_title, old_body): &Profile<'_>, (new_title, new_body): &Profile<'_
 
 /// The share of `old` and `new` that their diff keeps, 0 to 1 (1 for two empty
 /// sequences).
-fn similarity<T: Eq + std::hash::Hash>(old: &[T], new: &[T]) -> f32 {
+pub(super) fn similarity<T: Eq + std::hash::Hash>(old: &[T], new: &[T]) -> f32 {
     let ops = capture_diff_slices(ALGORITHM, old, new);
     diff_ratio(&ops, old.len(), new.len())
 }
 
 /// The words (runs of alphanumeric characters) and the other characters but
 /// whitespace of `text`, one by one; what similarities compare.
-fn tokens(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn tokens(text: &str) -> impl Iterator<Item = &str> {
     pieces(text).filter(|piece| !piece.starts_with(char::is_whitespace))
 }
 
 /// `text` cut into words (runs of alphanumeric characters), runs of whitespace and
 /// single other characters.
-fn pieces(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn pieces(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         let first = rest.chars().next()?;

@@ -10,6 +10,7 @@ use mrq_core::ast::{
     Alignment, Ast, CodeBlock, ListKind, NodeId, NodeKind, OrderedDelimiter, TaskState, WikiLink,
 };
 use mrq_core::diag::{Diagnostic, Severity};
+use mrq_core::diff::{Change, LineChange};
 use mrq_core::document::DocumentOptions;
 use mrq_core::source::ByteRange;
 use mrq_core::validate::Target;
@@ -19,6 +20,7 @@ use super::escape::{push_text, string, text};
 use super::preamble::{self, MONO, Page, SERIF, color};
 use super::world::{Asset, bundled_font_families};
 use super::{PdfRenderer, TypstDocument, codes, math};
+use crate::annotated::{self, Mark};
 use crate::diagram::{self, DiagramFormat, DiagramOutput};
 use crate::highlight::Highlighted;
 use crate::html::css::ALERT_KINDS;
@@ -67,6 +69,7 @@ pub(super) fn document(renderer: &PdfRenderer, doc: &Document) -> TypstDocument 
         heading_fonts: &heading_fonts,
         mono_fonts: &mono_fonts,
         template: renderer.template.as_ref().map(|t| t.vpath.as_str()),
+        diff: doc.has_changes(),
     };
     let mut source = preamble::preamble(theme, &page);
 
@@ -129,15 +132,10 @@ struct Writer<'a> {
 impl<'a> Writer<'a> {
     fn new(renderer: &'a PdfRenderer, doc: &'a Document) -> Self {
         let ast = doc.ast();
-        let mut footnotes = Footnotes::default();
-        for id in ast.descendants(ast.root()) {
-            if let NodeKind::FootnoteDefinition(def) = ast.kind(id) {
-                footnotes
-                    .definitions
-                    .entry(footnote_key(&def.label))
-                    .or_insert(id);
-            }
-        }
+        let footnotes = Footnotes {
+            definitions: annotated::footnote_definitions(doc),
+            written: HashSet::new(),
+        };
         Self {
             renderer,
             doc,
@@ -154,16 +152,12 @@ impl<'a> Writer<'a> {
         self.out.push_str(text);
     }
 
-    /// Text as markup. A `(` right after an inline `#call(…)` or `#call[…]` would be
-    /// parsed as more arguments to it, so it gets a backslash there.
+    /// Text as markup. Right after an inline `#call(…)` or `#call[…]`, a `(` would be
+    /// parsed as more arguments to it and a `;` as its end, so they get a backslash there.
     fn text(&mut self, text: &str) {
-        let text = match text.strip_prefix('(') {
-            Some(rest) if self.out.ends_with([')', ']']) => {
-                self.out.push_str("\\(");
-                rest
-            }
-            _ => text,
-        };
+        if text.starts_with(['(', ';']) && self.out.ends_with([')', ']']) {
+            self.out.push('\\');
+        }
         push_text(&mut self.out, text);
     }
 
@@ -202,8 +196,33 @@ impl<'a> Writer<'a> {
         }
     }
 
-    #[allow(clippy::match_same_arms)] // one arm per node kind
+    /// A block, in a marked box if all of it was inserted or deleted.
     fn block(&mut self, id: NodeId) {
+        let Some(mark) = annotated::mark(self.doc, id) else {
+            return self.unmarked_block(id);
+        };
+        let content = self.capture(|w| w.unmarked_block(id));
+        self.marked_block(mark, &content);
+    }
+
+    /// Block markup `content` in a marked box.
+    fn marked_block(&mut self, mark: Mark, content: &str) {
+        let function = mark_function(mark);
+        self.push(&format!(
+            "#{function}-block[\n{}\n]\n\n",
+            content.trim_end()
+        ));
+    }
+
+    /// The remark on how `id` changed, as markup.
+    fn note(&self, id: NodeId) -> String {
+        annotated::note(self.doc, id)
+            .map(|note| format!(" #mrq-note[{}]", text(note)))
+            .unwrap_or_default()
+    }
+
+    #[allow(clippy::match_same_arms)] // one arm per node kind
+    fn unmarked_block(&mut self, id: NodeId) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Document => self.children(id),
@@ -213,7 +232,16 @@ impl<'a> Writer<'a> {
             }
             NodeKind::Heading(heading) => {
                 let content = self.inline_content(id);
-                self.push(&format!("#heading(level: {})[{content}]", heading.level));
+                let note = self.note(id);
+                // A deleted heading is not one of the document's.
+                let hidden = match annotated::mark(self.doc, id) {
+                    Some(Mark::Deleted) => ", outlined: false, bookmarked: false",
+                    _ => "",
+                };
+                self.push(&format!(
+                    "#heading(level: {}{hidden})[{content}{note}]",
+                    heading.level
+                ));
                 if let Some(anchor) = self.anchors.get(&id).copied() {
                     self.push(&format!(" #label({})", string(anchor)));
                 }
@@ -269,6 +297,11 @@ impl<'a> Writer<'a> {
 
     fn alert(&mut self, id: NodeId, kind: &str, title: Option<String>) {
         let color = alert_color(&self.renderer.theme, kind);
+        let note = self.note(id);
+        let title = match title {
+            None if note.is_empty() => None,
+            title => Some(title.unwrap_or_default() + &note),
+        };
         let title = title.map_or_else(|| "none".to_owned(), |t| format!("[{t}]"));
         let content = self.content(id);
         self.push(&format!("#mrq-alert({color}, {title})[\n{content}\n]\n\n"));
@@ -322,8 +355,26 @@ impl<'a> Writer<'a> {
                 "enum"
             }
         };
+        // Deleted items of an ordered list do not count: they get a dash, and the others
+        // their number.
+        let deleted = |item: NodeId| annotated::mark(self.doc, item) == Some(Mark::Deleted);
+        let mut number = match kind {
+            ListKind::Ordered { start, delimiter } if items.iter().any(|&item| deleted(item)) => {
+                args.truncate(1);
+                let pattern = match delimiter {
+                    OrderedDelimiter::Period => "1.",
+                    OrderedDelimiter::Paren => "1)",
+                };
+                args.push(format!(
+                    "numbering: n => if n == {DELETED_ITEM} [–] else {{ numbering(\"{pattern}\", n) }}"
+                ));
+                Some(start)
+            }
+            _ => None,
+        };
         self.push(&format!("#{function}({},\n", args.join(", ")));
         for &item in items {
+            let mark = annotated::mark(self.doc, item);
             let mut content = String::new();
             match task(item) {
                 Some(TaskState::Open) => content.push_str("#mrq-task(false) "),
@@ -334,8 +385,25 @@ impl<'a> Writer<'a> {
                 }
                 None => {}
             }
+            let note = self.note(item);
+            if !note.is_empty() {
+                content.push_str(note.trim_start());
+                content.push(' ');
+            }
             content.push_str(&self.content(item));
-            self.push(&format!("  [{content}],\n"));
+            if let Some(mark) = mark {
+                content = format!("#{}[{content}]", mark_function(mark));
+            }
+            match &mut number {
+                Some(_) if mark == Some(Mark::Deleted) => {
+                    self.push(&format!("  enum.item({DELETED_ITEM})[{content}],\n"));
+                }
+                Some(number) => {
+                    self.push(&format!("  enum.item({number})[{content}],\n"));
+                    *number = number.saturating_add(1);
+                }
+                None => self.push(&format!("  [{content}],\n")),
+            }
         }
         self.push(")\n\n");
     }
@@ -411,16 +479,40 @@ impl<'a> Writer<'a> {
     }
 
     fn code_block(&mut self, id: NodeId, block: &CodeBlock) {
-        if self.diagram(id, block) {
+        let info = if self.renderer.options.highlight {
+            block.info.as_str()
+        } else {
+            ""
+        };
+        if let Some(Change::Code(lines)) = self.doc.change(id) {
+            // Two diagrams one after the other, or one block with the lines of both.
+            let (old, new) = annotated::code_versions(block, lines);
+            let mut shown = false;
+            let content = self.capture(|w| shown = w.diagram(id, &new));
+            if shown {
+                let old = self.capture(|w| w.code_block_alone(id, &old, info));
+                self.marked_block(Mark::Deleted, &old);
+                self.marked_block(Mark::Inserted, &content);
+            } else {
+                let highlighted =
+                    annotated::highlight(&self.renderer.highlighter, block, lines, info);
+                self.code(&highlighted, Some(lines));
+            }
             return;
         }
-        let renderer = self.renderer;
-        let colors = &renderer.theme.colors;
-        let highlighted = if renderer.options.highlight {
-            renderer.highlighter.highlight(&block.literal, &block.info)
-        } else {
-            renderer.highlighter.highlight(&block.literal, "")
-        };
+        self.code_block_alone(id, block, info);
+    }
+
+    fn code_block_alone(&mut self, id: NodeId, block: &CodeBlock, info: &str) {
+        if !self.diagram(id, block) {
+            let highlighted = self.renderer.highlighter.highlight(&block.literal, info);
+            self.code(&highlighted, None);
+        }
+    }
+
+    /// Highlighted code, `changes` saying which version each line is from.
+    fn code(&mut self, highlighted: &Highlighted, changes: Option<&[LineChange]>) {
+        let colors = &self.renderer.theme.colors;
         // A code theme background like the page's (paper's white InspiredGitHub) would
         // hide the block, so the portable code background is used instead.
         let background = highlighted
@@ -428,9 +520,10 @@ impl<'a> Writer<'a> {
             .filter(|&bg| bg != colors.background)
             .unwrap_or(colors.code_background);
         self.code_lines(
-            &highlighted,
+            highlighted,
             background,
             highlighted.foreground.unwrap_or(colors.code_foreground),
+            changes,
         );
     }
 
@@ -441,9 +534,21 @@ impl<'a> Writer<'a> {
         code: &Highlighted,
         background: crate::theme::Color,
         foreground: crate::theme::Color,
+        changes: Option<&[LineChange]>,
     ) {
+        let (function, marks) = changes.map_or(("mrq-code", String::new()), |changes| {
+            let marks: Vec<&str> = changes
+                .iter()
+                .map(|change| match change {
+                    LineChange::Equal => "\" \"",
+                    LineChange::Inserted => "\"+\"",
+                    LineChange::Deleted => "\"-\"",
+                })
+                .collect();
+            ("mrq-diff-code", format!("marks: ({},), ", marks.join(", ")))
+        });
         self.push(&format!(
-            "#mrq-code(fill: {}, color: {}, (\n",
+            "#{function}(fill: {}, color: {}, {marks}(\n",
             color(background),
             color(foreground)
         ));
@@ -525,7 +630,18 @@ impl<'a> Writer<'a> {
         self.push(&format!("#{function}[{content}]"));
     }
 
+    /// An inline node, marked if all of it was inserted or deleted.
     fn inline(&mut self, id: NodeId) {
+        match annotated::mark(self.doc, id) {
+            Some(mark) => {
+                let content = self.capture(|w| w.unmarked_inline(id));
+                self.push(&format!("#{}[{content}]", mark_function(mark)));
+            }
+            None => self.unmarked_inline(id),
+        }
+    }
+
+    fn unmarked_inline(&mut self, id: NodeId) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Text(text) => self.text(text),
@@ -538,7 +654,11 @@ impl<'a> Writer<'a> {
             NodeKind::Highlight => self.wrapped("highlight", id),
             NodeKind::Superscript => self.wrapped("super", id),
             NodeKind::Subscript => self.wrapped("sub", id),
-            NodeKind::Link(link) => self.link(id, &link.url),
+            NodeKind::Link(link) => {
+                self.link(id, &link.url);
+                let note = self.note(id);
+                self.push(&note);
+            }
             NodeKind::Image(link) => {
                 let alt = ast.text(id);
                 self.image(id, &link.url, &alt);
@@ -688,6 +808,17 @@ impl<'a> Writer<'a> {
                 self.push(&format!("#raw(block: {display}, {})", string(tex)));
             }
         }
+    }
+}
+
+/// The number of a deleted item in an ordered list, shown as a dash.
+const DELETED_ITEM: u32 = u32::MAX;
+
+/// The preamble's helper for marked inline content; `-block` for blocks.
+const fn mark_function(mark: Mark) -> &'static str {
+    match mark {
+        Mark::Inserted => "mrq-ins",
+        Mark::Deleted => "mrq-del",
     }
 }
 

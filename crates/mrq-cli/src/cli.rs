@@ -259,7 +259,12 @@ pub enum RenderFormat {
     --serve does the same without a file: a web server on 127.0.0.1 and a free port shows \
     the page, which reloads itself after every change. It also serves the files in the \
     directory of the inputs (for several, the deepest one they share), so that images \
-    and links work; files outside of it are not found."
+    and links work; files outside of it are not found.\n\n\
+    --diff compares the files on disk with their version in the last commit, or in REV \
+    with --compare REV. --compare A..B compares two revisions, and --compare A...B compares \
+    B with where it branched off from A. Changed words, list items, table cells and lines \
+    of code are marked, deleted ones shown struck out, and moved sections labeled. A file \
+    that is not in the old revision is all new. It needs git."
 )]
 pub struct RenderArgs {
     /// Output format.
@@ -293,6 +298,14 @@ pub struct RenderArgs {
     /// reload it whenever an input file changes (implies --open and --watch).
     #[arg(long, conflicts_with_all = ["out", "out_dir", "fragment"])]
     pub serve: bool,
+    /// Mark what changed since the last git commit, or since --compare (html, ansi and
+    /// pdf).
+    #[arg(long)]
+    pub diff: bool,
+    /// With --diff, the git revision to compare with, or a range A..B of two to compare
+    /// [default: HEAD].
+    #[arg(long, value_name = "REV", requires = "diff")]
+    pub compare: Option<String>,
     #[command(flatten)]
     pub inputs: Inputs,
 }

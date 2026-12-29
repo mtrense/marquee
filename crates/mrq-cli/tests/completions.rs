@@ -12,6 +12,7 @@ use clap::ValueHint;
 /// sets. A new value argument must be added here deliberately, or get a path hint or
 /// possible values.
 const FREE_FORM: &[(&str, &str)] = &[
+    ("mrq render", "compare"),
     ("mrq toc", "depth"),
     ("mrq render", "style"),
     ("mrq render", "width"),

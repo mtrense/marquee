@@ -80,8 +80,14 @@
 //! assert_eq!(install.old.as_ref().unwrap().title, "Setup");
 //! assert!(!diff.is_empty());
 //! ```
+//!
+//! # Annotated documents
+//!
+//! [`annotate`] merges both documents into one for a renderer to show, with the changes
+//! marked down to single words.
 
 mod align;
+mod annotate;
 
 use std::ops::Range;
 
@@ -92,6 +98,8 @@ use crate::ast::{NodeKind, NodeType, Span};
 use crate::config::{FmtConfig, FrontmatterFormat, Wrap};
 use crate::fmt::{self, Piece};
 use crate::source::{PositionEncoding, SourceFile};
+
+pub use annotate::{Annotated, Change, Hidden, LineChange, annotate, code_sides};
 
 pub use align::{
     BLOCK_MODIFY_THRESHOLD, BlockOp, DiffOptions, DocDiff, SECTION_MATCH_THRESHOLD, SectionDiff,

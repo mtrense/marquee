@@ -106,6 +106,8 @@ elements! {
     image,
     definition_term,
     alert_note, alert_tip, alert_important, alert_warning, alert_caution,
+    /// What an annotated document marks as new or deleted, and its remarks.
+    diff_inserted, diff_deleted, diff_note,
 }
 
 /// A foreground color.
@@ -199,6 +201,15 @@ impl Styles {
             alert_important: fg(c.alerts.important),
             alert_warning: fg(c.alerts.warning),
             alert_caution: fg(c.alerts.caution),
+            diff_inserted: fg(c.diff.inserted),
+            diff_deleted: TextStyle {
+                strikethrough: true,
+                ..fg(c.diff.deleted)
+            },
+            diff_note: TextStyle {
+                italic: true,
+                ..fg(c.muted)
+            },
         }
     }
 

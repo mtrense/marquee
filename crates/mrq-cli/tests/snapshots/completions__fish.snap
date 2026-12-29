@@ -93,6 +93,7 @@ complete -c mrq -n "__fish_mrq_using_subcommand render" -s s -l style -d 'Built-
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l width -d 'Terminal width for `-o ansi` [default: the terminal\'s, then $COLUMNS, then 80]' -r
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l out -d 'Write to this file instead of stdout' -r -F
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l out-dir -d 'Write one file per input into this directory, named after the input (`guide.md` → `guide.html`)' -r -f -a "(__fish_complete_directories)"
+complete -c mrq -n "__fish_mrq_using_subcommand render" -l compare -d 'With --diff, the git revision to compare with, or a range A..B of two to compare [default: HEAD]' -r
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l config -d 'Use this config file instead of discovering `.mrq.yaml`' -r -F
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l flavor -d 'Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]' -r -f -a "commonmark\t'Strict CommonMark'
 gfm\t'GitHub Flavored Markdown'
@@ -110,6 +111,7 @@ complete -c mrq -n "__fish_mrq_using_subcommand render" -l fragment -d 'HTML bod
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l open -d 'Open the result in the default app; without --out or --out-dir, it is written to a temporary file named after the input(s)'
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l watch -d 'With --open, keep running and render again whenever an input file changes'
 complete -c mrq -n "__fish_mrq_using_subcommand render" -l serve -d 'Show the HTML page in the browser from a local web server instead of a file, and reload it whenever an input file changes (implies --open and --watch)'
+complete -c mrq -n "__fish_mrq_using_subcommand render" -l diff -d 'Mark what changed since the last git commit, or since --compare (html, ansi and pdf)'
 complete -c mrq -n "__fish_mrq_using_subcommand render" -s q -l quiet -d 'Print less output; repeat for even less'
 complete -c mrq -n "__fish_mrq_using_subcommand render" -s v -l verbose -d 'Print more output; repeat for even more'
 complete -c mrq -n "__fish_mrq_using_subcommand render" -s h -l help -d 'Print help (see more with \'--help\')'

@@ -55,6 +55,18 @@ pub struct Colors {
     pub code_background: Color,
     /// Alerts, callouts and admonitions, by kind.
     pub alerts: AlertColors,
+    /// The changes `mrq render --diff` marks.
+    pub diff: DiffColors,
+}
+
+/// `colors.diff` section. Backends that paint a background use the same color, lighter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct DiffColors {
+    /// New text.
+    pub inserted: Color,
+    /// Deleted text.
+    pub deleted: Color,
 }
 
 /// `colors.alerts` section: the GFM alert kinds. Other callout and admonition kinds map
@@ -169,6 +181,7 @@ impl Default for Colors {
             code_foreground: hex("#222222"),
             code_background: hex("#f4f4f4"),
             alerts: AlertColors::default(),
+            diff: DiffColors::default(),
         }
     }
 }
@@ -181,6 +194,15 @@ impl Default for AlertColors {
             important: hex("#813d9c"),
             warning: hex("#b35900"),
             caution: hex("#c01c28"),
+        }
+    }
+}
+
+impl Default for DiffColors {
+    fn default() -> Self {
+        Self {
+            inserted: hex("#1a7f37"),
+            deleted: hex("#c01c28"),
         }
     }
 }

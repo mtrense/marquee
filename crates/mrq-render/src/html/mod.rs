@@ -32,6 +32,13 @@
 //!   nothing; HTML comments are kept. Raw HTML passes through, with GFM's tag filter
 //!   when [`HtmlOptions::tagfilter`] is set.
 //!
+//! # Annotated documents
+//!
+//! In a document made by [`mrq_core::diff::annotate`], what was inserted or deleted is in
+//! `<ins class="diff">` or `<del class="diff">`, whole blocks in `<ins class="diff-block">`
+//! or `<del class="diff-block">`; list items and lines of code (`diff-line`) have the
+//! class `diff-ins` or `diff-del`. Remarks are `<span class="diff-note">`.
+//!
 //! # Pages and the stylesheet
 //!
 //! A standalone page ([`HtmlOptions::fragment`] off) is an HTML5 document with the
@@ -52,6 +59,7 @@ use mrq_core::Document;
 use mrq_core::Slashed as _;
 use mrq_core::ast::{CodeBlock, NodeKind};
 use mrq_core::diag::{Diagnostic, Severity};
+use mrq_core::diff::Change;
 use mrq_core::source::ByteRange;
 
 use crate::highlight::{HighlightError, Highlighter};
@@ -165,6 +173,8 @@ pub struct HtmlRenderer {
     stylesheet: String,
     /// `colors.alerts.caution`, for TeX errors.
     theme_caution: Color,
+    /// The rules for annotated documents, which only their pages get.
+    diff_stylesheet: String,
     code_hooks: Vec<Box<dyn CodeBlockHook>>,
 }
 
@@ -197,6 +207,7 @@ impl HtmlRenderer {
             highlighter,
             stylesheet,
             theme_caution: theme.colors.alerts.caution,
+            diff_stylesheet: css::diff_stylesheet(theme),
             code_hooks: Vec::new(),
         })
     }
@@ -217,6 +228,13 @@ impl HtmlRenderer {
     /// inline it; fragments leave it to the caller.
     pub fn stylesheet(&self) -> &str {
         &self.stylesheet
+    }
+
+    /// The rules for the marks of an annotated document (see the
+    /// [module docs](self#annotated-documents)). Standalone pages of such documents have
+    /// them before the [`stylesheet`](Self::stylesheet), so that `overrides.html` wins.
+    pub fn diff_stylesheet(&self) -> &str {
+        &self.diff_stylesheet
     }
 
     /// `doc` as HTML: a fragment or a standalone page, per [`HtmlOptions::fragment`].
@@ -257,6 +275,9 @@ impl HtmlRenderer {
         page.push_str("<title>");
         push_escaped(&mut page, &title(doc));
         page.push_str("</title>\n<style>\n");
+        if doc.has_changes() {
+            page.push_str(&self.diff_stylesheet);
+        }
         page.push_str(&self.stylesheet);
         if !page.ends_with('\n') {
             page.push('\n');
@@ -274,11 +295,12 @@ pub(crate) fn title(doc: &Document) -> String {
         return title.to_owned();
     }
     let ast = doc.ast();
-    let h1 = ast
-        .descendants(ast.root())
-        .find(|&id| matches!(ast.kind(id), NodeKind::Heading(h) if h.level == 1));
+    let h1 = ast.descendants(ast.root()).find(|&id| {
+        matches!(ast.kind(id), NodeKind::Heading(h) if h.level == 1)
+            && doc.change(id) != Some(&Change::Deleted)
+    });
     if let Some(h1) = h1 {
-        return ast.text(h1);
+        return doc.current_text(h1);
     }
     doc.path().and_then(|path| path.file_stem()).map_or_else(
         || "Document".to_owned(),

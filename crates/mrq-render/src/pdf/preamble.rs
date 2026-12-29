@@ -114,6 +114,39 @@ pub(super) struct Page<'a> {
     pub mono_fonts: &'a [String],
     /// The virtual path of the `overrides.pdf` template.
     pub template: Option<&'a str>,
+    /// Whether to define the helpers for the marks of an annotated document.
+    pub diff: bool,
+}
+
+/// The helpers for the marks of an annotated document: `mrq-ins` and `mrq-del` for
+/// inline content, `-block` for blocks, `mrq-note` for remarks and `mrq-diff-code` for
+/// code with a mark per line.
+fn diff_helpers(theme: &Theme) -> String {
+    let c = &theme.colors;
+    let mut out = String::new();
+    for (name, line, fill) in [
+        ("ins", "underline", c.diff.inserted),
+        ("del", "strike", c.diff.deleted),
+    ] {
+        let fill = color(fill);
+        let _ = write!(
+            out,
+            "#let mrq-{name}(body) = text(fill: {fill}, std.{line}(body))\n\
+             #let mrq-{name}-block(body) = block(width: 100%, stroke: (left: 2pt + {fill}), inset: (left: 8pt, y: 2pt), mrq-{name}(body))\n"
+        );
+    }
+    let _ = write!(
+        out,
+        "#let mrq-note(body) = text(fill: {}, size: 9pt, weight: \"regular\", style: \"italic\", body)\n\
+         #let mrq-diff-code(fill: none, color: none, marks: (), lines) = mrq-code(fill: fill, color: color, lines.zip(marks).map(((line, mark)) => {{\n  \
+         let paint = if mark == \"+\" {{ {} }} else if mark == \"-\" {{ {} }} else {{ none }}\n  \
+         ((mark + \" \", paint, paint != none, false, false),) + line.map(((text, fill, bold, italic, underline)) => (text, if paint == none {{ fill }} else {{ paint }}, bold, italic, underline))\n\
+         }}))",
+        color(c.muted),
+        color(c.diff.inserted),
+        color(c.diff.deleted),
+    );
+    out
 }
 
 /// The preamble for `theme`: document metadata, page, text and paragraph settings,
@@ -254,6 +287,9 @@ pub(super) fn preamble(theme: &Theme, page: &Page<'_>) -> String {
             .to_owned(),
     );
     line("#let mrq-diagram(path) = align(center, mrq-image(path))".to_owned());
+    if page.diff {
+        line(diff_helpers(theme));
+    }
     if let Some(template) = page.template {
         line(format!("#import {}: template", string(template)));
         line("#show: template".to_owned());

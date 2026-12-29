@@ -1,12 +1,14 @@
 //! [`Document`] and the [`DocumentOptions`] it is parsed with.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use super::AnchorIndex;
 use crate::ast::json::{self, JsonAst};
-use crate::ast::{Ast, NodeKind};
+use crate::ast::{Ast, NodeId, NodeKind};
 use crate::diag::Diagnostic;
+use crate::diff::Change;
 use crate::directive::DirectiveRegion;
 use crate::flavor::{self, Flavor, FlavorError, FlavorOrigin, Registry, Resolved};
 use crate::frontmatter::Frontmatter;
@@ -144,6 +146,7 @@ impl DocumentOptions {
             directives: parsed.directives,
             diagnostics,
             anchors: OnceLock::new(),
+            changes: HashMap::new(),
         })
     }
 
@@ -192,6 +195,8 @@ pub struct Document {
     directives: Vec<DirectiveRegion>,
     diagnostics: Vec<Diagnostic>,
     anchors: OnceLock<AnchorIndex>,
+    /// The marks of an annotated document; empty for any other.
+    changes: HashMap<NodeId, Change>,
 }
 
 impl Document {
@@ -225,6 +230,7 @@ impl Document {
             directives: parsed.directives,
             diagnostics: parsed.diagnostics,
             anchors: OnceLock::new(),
+            changes: HashMap::new(),
         }
     }
 
@@ -233,6 +239,51 @@ impl Document {
     #[must_use]
     pub fn with_text(&self, text: impl Into<String>) -> Self {
         self.reparse(SourceFile::new(self.path().map(Path::to_path_buf), text))
+    }
+
+    /// This document with `ast`, a merge of its tree with an older one, the `changes`
+    /// marked in it and the `anchors` of its headings.
+    pub(crate) fn annotated(
+        &self,
+        ast: Ast,
+        changes: HashMap<NodeId, Change>,
+        anchors: Vec<(NodeId, String)>,
+    ) -> Self {
+        let anchors = AnchorIndex::new(anchors, self.flavor.case_insensitive_anchors());
+        Self {
+            ast,
+            changes,
+            anchors: OnceLock::from(anchors),
+            // Their nodes are those of the old tree.
+            directives: Vec::new(),
+            ..self.clone()
+        }
+    }
+
+    /// How `node` changed, in a document made by [`diff::annotate`](crate::diff::annotate);
+    /// `None` for an unchanged node and in any other document. What is inside an inserted
+    /// or deleted node has no mark of its own.
+    pub fn change(&self, node: NodeId) -> Option<&Change> {
+        self.changes.get(&node)
+    }
+
+    /// Whether some node has a [`change`](Self::change).
+    pub fn has_changes(&self) -> bool {
+        !self.changes.is_empty()
+    }
+
+    /// The [plain text](Ast::text) of `node` without what is marked as deleted.
+    pub fn current_text(&self, node: NodeId) -> String {
+        if !self.has_changes() {
+            return self.ast.text(node);
+        }
+        let mut ast = self.ast.clone();
+        for (&id, change) in &self.changes {
+            if *change == Change::Deleted && id != node {
+                ast.detach(id).expect("the root is never deleted");
+            }
+        }
+        ast.text(node)
     }
 
     /// The source text with its path and line index.
@@ -315,7 +366,7 @@ impl Document {
                 NodeKind::Heading(heading) => Some(TocEntry {
                     node,
                     level: heading.level,
-                    text: self.ast.text(node),
+                    text: self.current_text(node),
                     slug: slug.to_owned(),
                     span: self.ast.span(node),
                 }),

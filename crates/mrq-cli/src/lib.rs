@@ -23,6 +23,7 @@ pub mod cli;
 mod config_init;
 mod diff;
 mod fmt;
+mod git;
 mod interpolate;
 mod lint;
 mod lsp;

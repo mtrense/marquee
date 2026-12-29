@@ -1,0 +1,45 @@
+---
+source: crates/mrq-render/tests/annotated.rs
+expression: "ansi(&merged(OLD, NEW), true)"
+---
+# Guide
+────────────────────────────────────────────────────────────
+
+The [-quick-]{+slow+} ([-brown-]{+red+}) fox; it jumps{+
+high+}.
+
+# Reference
+────────────────────────────────────────────────────────────
+
+All of it[1].
+
+## Usage (moved from Guide)
+────────────────────────────────────────────────────────────
+
+Read the docs (b.md) (was a.md) first.
+
+1. open the box
+ – - shake the box
+2. close the box
+
+☑ (was open) write it down
+
+┌───┬────────────┬───────┐
+│ k │ v          │ {+w+} │
+├───┼────────────┼───────┤
+│ a │ [-1-]{+2+} │ {+x+} │
+└───┴────────────┴───────┘
+
+  set -e
+- make all
++ make check
+
+┃ Tip (was note)
+┃ Mind the [-old-]{+new+} gap.
+
+- Nothing in common here.
+
++ ──────────────────────────────────────────────────────────
+
+────────────────────
+[1] [-An old-]{+A new+} footnote.

@@ -15,6 +15,7 @@ use mrq_core::Document;
 use mrq_core::Slashed;
 use mrq_core::config::{LoadedConfig, Origin};
 use mrq_core::diag::Diagnostic;
+use mrq_core::diff::{self, Hidden};
 use mrq_core::document::DocumentOptions;
 use mrq_core::input::Input;
 use mrq_core::source::SourceFile;
@@ -29,6 +30,7 @@ use mrq_render::md::MdRenderer;
 use serde_json::json;
 
 use crate::cli::{ColorChoice, GlobalArgs, RenderArgs, RenderFormat};
+use crate::git::{NewVersion, Revisions};
 use crate::serve::{self, Server};
 
 /// One output file (`None`: stdout or `--out`) and its bytes.
@@ -40,6 +42,15 @@ const POLL: Duration = Duration::from_millis(50);
 /// `mrq render`: loads the configuration and the inputs, then [`run`]s. With `-o md`,
 /// `--flavor` is the target flavor, so it is not the input flavor.
 pub fn command(args: &RenderArgs, global: &GlobalArgs) -> ExitCode {
+    if args.diff
+        && matches!(
+            args.output,
+            RenderFormat::Md | RenderFormat::Json | RenderFormat::Man
+        )
+    {
+        report("--diff only works with `-o html`, `-o ansi` and `-o pdf`");
+        return usage();
+    }
     let input_flavor = match args.output {
         RenderFormat::Md => None,
         _ => global.flavor,
@@ -203,9 +214,9 @@ fn render_page(
     global: &GlobalArgs,
     index: &Path,
 ) -> Result<String, ()> {
-    let docs = read_docs(inputs, options)?;
+    let docs = Docs::read(args, inputs, options)?;
     let backend = Backend::new(args, loaded, global, false).map_err(|message| report(&message))?;
-    let mut warnings = Warnings::default();
+    let mut warnings = Warnings::new(global);
     let page = render_all(&backend, &docs, Some(index), true, options, &mut warnings);
     warnings.emit(global);
     Ok(String::from_utf8(page?).expect("HTML is rendered as a string"))
@@ -225,6 +236,110 @@ fn read_docs(inputs: &[Input], options: &DocumentOptions) -> Result<Vec<Document
         }
     }
     if failed { Err(()) } else { Ok(docs) }
+}
+
+/// The inputs to render.
+struct Docs {
+    docs: Vec<Document>,
+    /// With `--diff`, what to compare them with.
+    old: Option<Old>,
+}
+
+/// The old versions of the inputs.
+struct Old {
+    revisions: Revisions,
+    /// `None` for a file that is not in the old revision.
+    docs: Vec<Option<Document>>,
+}
+
+impl Docs {
+    /// Reads all inputs, and with `--diff` their versions from git; `Err` once reported.
+    fn read(args: &RenderArgs, inputs: &[Input], options: &DocumentOptions) -> Result<Self, ()> {
+        if !args.diff {
+            let docs = read_docs(inputs, options)?;
+            return Ok(Self { docs, old: None });
+        }
+        let revisions = Revisions::parse(args.compare.as_deref().unwrap_or("HEAD"));
+        let mut docs = Vec::new();
+        let mut old = Vec::new();
+        let mut failed = false;
+        for input in inputs {
+            match read_versions(input, &revisions, options) {
+                Ok((old_doc, doc)) => {
+                    docs.push(doc);
+                    old.push(old_doc);
+                }
+                Err(message) => {
+                    report(&message);
+                    failed = true;
+                }
+            }
+        }
+        if failed {
+            return Err(());
+        }
+        let old = Some(Old {
+            revisions,
+            docs: old,
+        });
+        Ok(Self { docs, old })
+    }
+}
+
+/// The old (if there is one) and the new version of `input`; an error message if one
+/// cannot be read.
+fn read_versions(
+    input: &Input,
+    revisions: &Revisions,
+    options: &DocumentOptions,
+) -> Result<(Option<Document>, Document), String> {
+    let path = input
+        .path()
+        .ok_or("stdin has no version in git; pass files with --diff")?;
+    let parse = |text: String| {
+        options
+            .parse_source(SourceFile::new(Some(path.to_path_buf()), text))
+            .map_err(|err| err.to_string())
+    };
+    let versions = revisions.read(path)?;
+    let new = match versions.new {
+        NewVersion::Committed(text) => parse(text.unwrap_or_default())?,
+        NewVersion::OnDisk => options.read(input).map_err(|err| err.to_string())?,
+    };
+    Ok((versions.old.map(parse).transpose()?, new))
+}
+
+/// `new` with the changes since `old` marked, reporting what the marks cannot show.
+fn annotate(
+    old: Option<&Document>,
+    new: &Document,
+    revisions: &Revisions,
+    options: &DocumentOptions,
+    warnings: &Warnings,
+) -> Result<Document, ()> {
+    let empty;
+    let old = if let Some(old) = old {
+        old
+    } else {
+        empty = options.parse("").map_err(|err| report(&err.to_string()))?;
+        &empty
+    };
+    let annotated = diff::annotate(old, new);
+    if !warnings.quiet {
+        let name = new.name().slashed();
+        for hidden in &annotated.hidden {
+            report(&match hidden {
+                Hidden::Frontmatter => format!("{name}: the frontmatter changed, too"),
+                Hidden::RawHtml => {
+                    format!("{name}: raw HTML changed, too; only the new version is shown")
+                }
+            });
+        }
+        if !annotated.document.has_changes() && annotated.hidden.is_empty() {
+            report(&format!("{name}: no changes ({revisions})"));
+        }
+    }
+    Ok(annotated.document)
 }
 
 /// The inputs of `--watch` and their text when they were last rendered.
@@ -334,7 +449,7 @@ fn render_to(
         None => None,
     };
 
-    let Ok(docs) = read_docs(inputs, options) else {
+    let Ok(docs) = Docs::read(args, inputs, options) else {
         return usage();
     };
     let backend = match Backend::new(args, loaded, global, to_stdout) {
@@ -345,9 +460,9 @@ fn render_to(
         }
     };
 
-    let mut warnings = Warnings::default();
+    let mut warnings = Warnings::new(global);
     let rendered = match names {
-        Some(names) => render_each(&backend, &docs, names, &mut warnings),
+        Some(names) => render_each(&backend, &docs, names, options, &mut warnings),
         // A temporary file is elsewhere, so even a single input has its links rebased.
         None => render_all(&backend, &docs, out, temp.is_some(), options, &mut warnings)
             .map(|bytes| vec![(None, bytes)]),
@@ -482,13 +597,21 @@ fn default_opener() -> Command {
 /// Renders each document on its own, for `--out-dir`.
 fn render_each(
     backend: &Backend,
-    docs: &[Document],
+    docs: &Docs,
     names: Vec<PathBuf>,
+    options: &DocumentOptions,
     warnings: &mut Warnings,
 ) -> Result<Vec<Output>, ()> {
     let mut outputs = Vec::new();
-    for (doc, name) in docs.iter().zip(names) {
-        let bytes = backend.render_one(doc, warnings)?;
+    for (index, (doc, name)) in docs.docs.iter().zip(names).enumerate() {
+        let bytes = match &docs.old {
+            Some(old) => {
+                let old_doc = old.docs[index].as_ref();
+                let doc = annotate(old_doc, doc, &old.revisions, options, warnings)?;
+                backend.render_one(&doc, warnings)?
+            }
+            None => backend.render_one(doc, warnings)?,
+        };
         outputs.push((Some(name), bytes));
     }
     Ok(outputs)
@@ -499,12 +622,26 @@ fn render_each(
 /// `out`.
 fn render_all(
     backend: &Backend,
-    docs: &[Document],
+    docs: &Docs,
     out: Option<&Path>,
     rebase: bool,
     options: &DocumentOptions,
     warnings: &mut Warnings,
 ) -> Result<Vec<u8>, ()> {
+    if let Some(old) = &docs.old {
+        let new = combine(&docs.docs, out, rebase, options, Some(warnings))?;
+        // The old versions are combined the same way, so that only edits differ.
+        let old_docs: Vec<Document> = old.docs.iter().flatten().cloned().collect();
+        let old_doc = if old_docs.is_empty() {
+            None
+        } else {
+            let rebase = rebase || docs.docs.len() > 1;
+            Some(combine(&old_docs, out, rebase, options, None)?)
+        };
+        let doc = annotate(old_doc.as_ref(), &new, &old.revisions, options, warnings)?;
+        return backend.render_one(&doc, warnings);
+    }
+    let docs = docs.docs.as_slice();
     if let [doc] = docs
         && (!rebase || matches!(backend, Backend::Json))
     {
@@ -522,16 +659,35 @@ fn render_all(
         json.push('\n');
         return Ok(json.into_bytes());
     }
+    let doc = combine(docs, out, rebase, options, Some(warnings))?;
+    backend.render_one(&doc, warnings)
+}
 
+/// `docs` as one document with links that work from `out`; a single one as it is unless
+/// `rebase`. What merging reports goes to `warnings`. `Err` once reported.
+fn combine(
+    docs: &[Document],
+    out: Option<&Path>,
+    rebase: bool,
+    options: &DocumentOptions,
+    warnings: Option<&mut Warnings>,
+) -> Result<Document, ()> {
+    if let [doc] = docs
+        && !rebase
+    {
+        return Ok(doc.clone());
+    }
     let mut merge_options = MergeOptions::new().wrap(false);
     if let Some(out) = out {
         merge_options = merge_options.output(out);
     }
     let merged = merge(docs, &merge_options);
-    for doc in docs {
-        warnings.files.push(doc.source().clone());
+    if let Some(warnings) = warnings {
+        for doc in docs {
+            warnings.files.push(doc.source().clone());
+        }
+        warnings.diagnostics.extend(merged.diagnostics);
     }
-    warnings.diagnostics.extend(merged.diagnostics);
     // Named after the output, or the first input in the current directory, which the
     // links were rebased to; images and the title fallback use the name. A temporary
     // output's random name is not a title: the first input's name in its directory is.
@@ -544,14 +700,9 @@ fn render_all(
         (Some(out), _) => Some(out.to_path_buf()),
         (None, first) => first.map(PathBuf::from),
     };
-    let doc = match options.parse_source(SourceFile::new(name, merged.text)) {
-        Ok(doc) => doc,
-        Err(err) => {
-            report(&err.to_string());
-            return Err(());
-        }
-    };
-    backend.render_one(&doc, warnings)
+    options
+        .parse_source(SourceFile::new(name, merged.text))
+        .map_err(|err| report(&err.to_string()))
 }
 
 /// The `--out-dir` file of each input; an error for stdin and for two inputs with the
@@ -606,13 +757,22 @@ const fn extension(format: RenderFormat) -> &'static str {
 }
 
 /// The warnings of all renders and the files they are about, emitted once.
-#[derive(Default)]
 struct Warnings {
+    /// Whether remarks that are no diagnostics are left out.
+    quiet: bool,
     diagnostics: Vec<Diagnostic>,
     files: Vec<SourceFile>,
 }
 
 impl Warnings {
+    const fn new(global: &GlobalArgs) -> Self {
+        Self {
+            quiet: global.quiet > 0,
+            diagnostics: Vec::new(),
+            files: Vec::new(),
+        }
+    }
+
     fn add(&mut self, doc: &Document, diagnostics: Vec<Diagnostic>) {
         if !diagnostics.is_empty() {
             self.files.push(doc.source().clone());

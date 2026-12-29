@@ -84,6 +84,8 @@ module completions {
     --open                    # Open the result in the default app; without --out or --out-dir, it is written to a temporary file named after the input(s)
     --watch                   # With --open, keep running and render again whenever an input file changes
     --serve                   # Show the HTML page in the browser from a local web server instead of a file, and reload it whenever an input file changes (implies --open and --watch)
+    --diff                    # Mark what changed since the last git commit, or since --compare (html, ansi and pdf)
+    --compare: string         # With --diff, the git revision to compare with, or a range A..B of two to compare [default: HEAD]
     --config: path            # Use this config file instead of discovering `.mrq.yaml`
     --flavor: string@"nu-complete mrq render flavor" # Markdown flavor [default: frontmatter `mrq.flavor`, then config, then gfm]
     --color: string@"nu-complete mrq render color" # When to use colors

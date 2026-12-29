@@ -1,0 +1,55 @@
+---
+source: crates/mrq-render/tests/annotated.rs
+expression: "html(&merged(OLD, NEW), true)"
+---
+<h1 id="guide">Guide</h1>
+<p>The <del class="diff">quick</del><ins class="diff">slow</ins> (<del class="diff">brown</del><ins class="diff">red</ins>) fox; it jumps<ins class="diff"> high</ins>.</p>
+<h1 id="reference">Reference</h1>
+<p>All of it<sup class="footnote-ref"><a href="#fn-1" id="fnref-1" data-footnote-ref="">1</a></sup>.</p>
+<h2 id="usage">Usage <span class="diff-note">moved from Guide</span></h2>
+<p>Read <a href="b.md">the docs</a> <span class="diff-note">was a.md</span> first.</p>
+<ol>
+<li value="1">open the box</li>
+<li class="diff-del">shake the box</li>
+<li value="2">close the box</li>
+</ol>
+<ul>
+<li><input type="checkbox" checked="" disabled="" /> <span class="diff-note">was open</span> write it down</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>k</th>
+<th>v</th>
+<th><ins class="diff">w</ins></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td><del class="diff">1</del><ins class="diff">2</ins></td>
+<td><ins class="diff">x</ins></td>
+</tr>
+</tbody>
+</table>
+<pre class="hl-code"><code class="language-sh"><span class="diff-line"><span class="hl-source hl-shell hl-bash"><span class="hl-meta hl-function-call hl-shell"><span class="hl-support hl-function hl-set hl-shell">set</span></span><span class="hl-meta hl-function-call hl-arguments hl-shell"> <span class="hl-variable hl-parameter hl-option hl-shell"><span class="hl-punctuation hl-definition hl-parameter hl-shell">-</span>e</span></span></span>
+</span><span class="diff-line diff-del"><span class="hl-source hl-shell hl-bash"><span class="hl-meta hl-function-call hl-shell"><span class="hl-variable hl-function hl-shell">make</span></span><span class="hl-meta hl-function-call hl-arguments hl-shell"> all</span></span>
+</span><span class="diff-line diff-ins"><span class="hl-source hl-shell hl-bash"><span class="hl-meta hl-function-call hl-shell"><span class="hl-variable hl-function hl-shell">make</span></span><span class="hl-meta hl-function-call hl-arguments hl-shell"> check</span></span>
+</span></code></pre>
+<div class="admonition tip">
+<p class="admonition-title">Tip <span class="diff-note">was note</span></p>
+<p>Mind the <del class="diff">old</del><ins class="diff">new</ins> gap.</p>
+</div>
+<del class="diff-block">
+<p>Nothing in common here.</p>
+</del>
+<ins class="diff-block">
+<hr />
+</ins>
+<section class="footnotes" data-footnotes="">
+<ol>
+<li id="fn-1">
+<p><del class="diff">An old</del><ins class="diff">A new</ins> footnote. <a href="#fnref-1" class="footnote-backref" data-footnote-backref="" aria-label="Back to reference 1">↩</a></p>
+</li>
+</ol>
+</section>

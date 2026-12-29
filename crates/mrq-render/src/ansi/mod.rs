@@ -64,7 +64,8 @@
 //! `highlight`, `code`, `code_block`, `link`, `link_url`, `quote`, `quote_bar`, `rule`,
 //! `table_border`, `table_header`, `list_marker`, `task`, `tag`, `footnote_ref`,
 //! `footnote`, `html`, `math`, `image`, `definition_term`, `alert_note`, `alert_tip`,
-//! `alert_important`, `alert_warning`, `alert_caution`) to `fg`, `bg` (hex colors),
+//! `alert_important`, `alert_warning`, `alert_caution`, `diff_inserted`,
+//! `diff_deleted`, `diff_note`) to `fg`, `bg` (hex colors),
 //! `bold`, `dim`, `italic`, `underline`, `strikethrough` and `reverse`.
 //!
 //! # Escapes
@@ -124,10 +125,13 @@ pub struct AnsiOptions {
     /// (the TUI), so that every line is one row. [`StyledDocument::to_ansi`] leaves them
     /// blank.
     pub reserve_rows: bool,
+    /// Show the marks of an annotated document as text too, for output without colors:
+    /// `{+inserted+}` and `[-deleted-]` words, `+ ` and `- ` before the lines of blocks.
+    pub diff_markers: bool,
 }
 
 /// 80 columns, link URLs shown, no graphics, highlighting on, 10×20 pixel cells, no
-/// reserved rows.
+/// reserved rows, no markers.
 impl Default for AnsiOptions {
     fn default() -> Self {
         Self {
@@ -137,6 +141,7 @@ impl Default for AnsiOptions {
             highlight: true,
             cell_size: (10, 20),
             reserve_rows: false,
+            diff_markers: false,
         }
     }
 }
@@ -151,6 +156,7 @@ impl AnsiOptions {
             graphics: caps
                 .graphics
                 .is_some_and(|p| p != GraphicsProtocol::Sixel || cfg!(feature = "png")),
+            diff_markers: caps.color == ColorLevel::None,
             ..Self::default()
         }
     }

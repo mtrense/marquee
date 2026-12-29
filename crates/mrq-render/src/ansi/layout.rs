@@ -11,13 +11,16 @@ use mrq_core::ast::{
     OrderedDelimiter, TaskState, WikiLink,
 };
 use mrq_core::diag::{Diagnostic, Severity};
+use mrq_core::diff::{Change, LineChange};
 use mrq_core::document::DocumentOptions;
 use mrq_core::validate::Target;
 
 use super::table::{Row, table};
 use super::wrap::{Piece, break_line, char_width, clean, push_char, push_span, wrap};
 use super::{AnsiRenderer, BlockInfo, Graphic, HeadingInfo, Image, Line, StyledSpan, TextStyle};
+use crate::annotated::{self, Mark};
 use crate::diagram::{DiagramFormat, DiagramOutput, codes};
+use crate::highlight::Highlighted;
 use crate::html::render::{IMAGE_EXTENSIONS, default_title, footnote_key};
 
 /// Bullets by list depth.
@@ -30,15 +33,7 @@ const TAB: usize = 4;
 pub(super) fn document(renderer: &AnsiRenderer, doc: &Document) -> (Vec<Line>, Vec<Diagnostic>) {
     let mut layout = Layout::new(renderer, doc);
     let ast = doc.ast();
-    for id in ast.descendants(ast.root()) {
-        if let NodeKind::FootnoteDefinition(def) = ast.kind(id) {
-            layout
-                .footnotes
-                .definitions
-                .entry(footnote_key(&def.label))
-                .or_insert(id);
-        }
-    }
+    layout.footnotes.definitions = annotated::footnote_definitions(doc);
     let width = layout.width();
     let mut lines = layout.blocks(ast.root(), width, TextStyle::default(), false);
     layout.footnote_section(&mut lines, width);
@@ -63,6 +58,8 @@ struct Layout<'a> {
     /// Heading → anchor, from the flavor's slugger.
     anchors: HashMap<NodeId, &'a str>,
     footnotes: Footnotes,
+    /// The remark on a list item, for its first paragraph.
+    item_note: Option<&'a str>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -74,8 +71,58 @@ impl<'a> Layout<'a> {
             ast: doc.ast(),
             anchors: doc.anchors().iter().collect(),
             footnotes: Footnotes::default(),
+            item_note: None,
             diagnostics: Vec::new(),
         }
+    }
+
+    const fn mark_style(&self, mark: Mark) -> TextStyle {
+        match mark {
+            Mark::Inserted => self.renderer.styles.diff_inserted,
+            Mark::Deleted => self.renderer.styles.diff_deleted,
+        }
+    }
+
+    /// A remark on how something changed.
+    fn note(&self, note: &str) -> Piece {
+        Piece::text(&format!("({note})"), self.renderer.styles.diff_note, None)
+    }
+
+    /// The remark on `id`, after a space.
+    fn push_note(&self, id: NodeId, out: &mut Vec<Piece>) {
+        if let Some(note) = annotated::note(self.doc, id) {
+            out.push(Piece::text(" ", TextStyle::default(), None));
+            out.push(self.note(note));
+        }
+    }
+
+    /// The lines `write` lays out at the width it is given, painted as inserted or
+    /// deleted; without colors, behind `+ ` or `- `.
+    fn marked(
+        &mut self,
+        id: NodeId,
+        mark: Mark,
+        width: usize,
+        write: impl FnOnce(&mut Self, usize) -> Vec<Line>,
+    ) -> Vec<Line> {
+        let markers = self.renderer.options.diff_markers;
+        let mut lines = write(self, if markers { inner(width, 2) } else { width });
+        let style = self.mark_style(mark);
+        let spans = lines.iter_mut().flat_map(|line| &mut line.spans);
+        for span in spans.filter(|span| !span.text.trim().is_empty()) {
+            span.style = span.style.or(style);
+        }
+        if !markers {
+            return lines;
+        }
+        let marker = vec![StyledSpan::new(
+            match mark {
+                Mark::Inserted => "+ ",
+                Mark::Deleted => "- ",
+            },
+            style,
+        )];
+        self.prefixed(id, lines, &marker, &marker)
     }
 
     fn width(&self) -> usize {
@@ -118,8 +165,23 @@ impl<'a> Layout<'a> {
         out
     }
 
-    #[allow(clippy::match_same_arms)] // one arm per node kind
     fn block(&mut self, id: NodeId, width: usize, base: TextStyle, tight: bool) -> Vec<Line> {
+        match annotated::mark(self.doc, id) {
+            Some(mark) => self.marked(id, mark, width, |layout, width| {
+                layout.unmarked_block(id, width, base, tight)
+            }),
+            None => self.unmarked_block(id, width, base, tight),
+        }
+    }
+
+    #[allow(clippy::match_same_arms)] // one arm per node kind
+    fn unmarked_block(
+        &mut self,
+        id: NodeId,
+        width: usize,
+        base: TextStyle,
+        tight: bool,
+    ) -> Vec<Line> {
         let ast = self.ast;
         let styles = &self.renderer.styles;
         match ast.kind(id) {
@@ -210,6 +272,10 @@ impl<'a> Layout<'a> {
             return lines;
         }
         let mut pieces = Vec::new();
+        if let Some(note) = self.item_note.take() {
+            pieces.push(self.note(note));
+            pieces.push(Piece::text(" ", base, None));
+        }
         self.inlines(id, base, None, &mut pieces);
         self.lines_of(id, wrap(&pieces, width))
     }
@@ -341,6 +407,7 @@ impl<'a> Layout<'a> {
         let marker = format!("{} ", "#".repeat(usize::from(level)));
         let mut pieces = vec![Piece::text(&marker, styles.heading_marker, None)];
         self.inlines(id, style, None, &mut pieces);
+        self.push_note(id, &mut pieces);
         let mut lines = wrap(&pieces, width);
         let theme_underline = self.renderer.heading_underline[usize::from(level - 1)];
         if theme_underline {
@@ -374,6 +441,10 @@ impl<'a> Layout<'a> {
             .filter(|&a| a != id && matches!(ast.kind(a), NodeKind::List(_)))
             .count();
         let items = ast.children(id);
+        let marks: Vec<Option<Mark>> = items
+            .iter()
+            .map(|&item| annotated::mark(self.doc, item))
+            .collect();
         let numbers: Vec<String> = match list.kind {
             ListKind::Bullet { .. } => vec![String::new(); items.len()],
             ListKind::Ordered { start, delimiter } => {
@@ -381,12 +452,22 @@ impl<'a> Layout<'a> {
                     OrderedDelimiter::Period => '.',
                     OrderedDelimiter::Paren => ')',
                 };
-                (0..items.len() as u64)
-                    .map(|i| format!("{}{delimiter}", start.saturating_add(i)))
+                // Deleted items do not count.
+                let mut number = start;
+                marks
+                    .iter()
+                    .map(|mark| {
+                        if *mark == Some(Mark::Deleted) {
+                            return "–".to_owned();
+                        }
+                        let shown = format!("{number}{delimiter}");
+                        number = number.saturating_add(1);
+                        shown
+                    })
                     .collect()
             }
         };
-        let number_width = numbers.iter().map(String::len).max().unwrap_or(0);
+        let number_width = numbers.iter().map(|n| n.chars().count()).max().unwrap_or(0);
         let mut out = Vec::new();
         for (i, &item) in items.iter().enumerate() {
             let task = match ast.kind(item) {
@@ -418,7 +499,25 @@ impl<'a> Layout<'a> {
                 " ".repeat(marker_width),
                 TextStyle::default(),
             )];
-            let mut content = self.blocks(item, inner(width, marker_width), base, list.tight);
+            self.item_note = annotated::note(self.doc, item);
+            let room = inner(width, marker_width);
+            let mut content = match marks[i] {
+                Some(mark) => {
+                    // Struck out text is enough; its bullet is only painted.
+                    let painted = TextStyle {
+                        strikethrough: false,
+                        ..self.mark_style(mark)
+                    };
+                    for span in &mut marker {
+                        span.style = span.style.or(painted);
+                    }
+                    self.marked(item, mark, room, |layout, room| {
+                        layout.blocks(item, room, base, list.tight)
+                    })
+                }
+                None => self.blocks(item, room, base, list.tight),
+            };
+            self.item_note = None;
             if content.is_empty() {
                 content.push(Line {
                     block: Some(self.info(item)),
@@ -436,15 +535,51 @@ impl<'a> Layout<'a> {
     /// A code block: a diagram, or highlighted code indented by two and painted to the
     /// full width in the block's background.
     fn code_block(&mut self, id: NodeId, block: &CodeBlock, width: usize) -> Vec<Line> {
+        let renderer = self.renderer;
+        let info = if renderer.options.highlight {
+            block.info.as_str()
+        } else {
+            ""
+        };
+        if let Some(Change::Code(changes)) = self.doc.change(id) {
+            // Two diagrams one after the other, or one block with the lines of both.
+            let (old, new) = annotated::code_versions(block, changes);
+            let room = if renderer.options.diff_markers {
+                inner(width, 2)
+            } else {
+                width
+            };
+            let Some(new) = self.diagram(id, &new, room) else {
+                let highlighted = annotated::highlight(&renderer.highlighter, block, changes, info);
+                return self.code(id, &highlighted, Some(changes), width);
+            };
+            let mut lines = self.marked(id, Mark::Deleted, width, |layout, width| {
+                layout.diagram(id, &old, width).unwrap_or_else(|| {
+                    let highlighted = renderer.highlighter.highlight(&old.literal, info);
+                    layout.code(id, &highlighted, None, width)
+                })
+            });
+            lines.push(Line::default());
+            lines.extend(self.marked(id, Mark::Inserted, width, |_, _| new));
+            return lines;
+        }
         if let Some(lines) = self.diagram(id, block, width) {
             return lines;
         }
+        let highlighted = renderer.highlighter.highlight(&block.literal, info);
+        self.code(id, &highlighted, None, width)
+    }
+
+    /// Highlighted code; with `changes`, the lines that are only in one version behind
+    /// `+` or `-`.
+    fn code(
+        &self,
+        id: NodeId,
+        highlighted: &Highlighted,
+        changes: Option<&[LineChange]>,
+        width: usize,
+    ) -> Vec<Line> {
         let renderer = self.renderer;
-        let highlighted = if renderer.options.highlight {
-            renderer.highlighter.highlight(&block.literal, &block.info)
-        } else {
-            renderer.highlighter.highlight(&block.literal, "")
-        };
         let plain = renderer.styles.code_block;
         let base = TextStyle {
             fg: highlighted.foreground.or(plain.fg),
@@ -452,13 +587,15 @@ impl<'a> Layout<'a> {
             ..plain
         };
         let room = inner(width, 2);
-        let mut rows: Vec<Vec<StyledSpan>> = Vec::new();
-        for line in &highlighted.lines {
+        let mut rows: Vec<(LineChange, Vec<StyledSpan>)> = Vec::new();
+        for (i, line) in highlighted.lines.iter().enumerate() {
+            let change = changes.map_or(LineChange::Equal, |changes| changes[i]);
+            let paint = self.line_color(change);
             let mut row = Vec::new();
             let (mut column, mut used) = (0, 0);
             for span in line {
                 let style = TextStyle {
-                    fg: span.style.foreground.or(base.fg),
+                    fg: paint.or(span.style.foreground).or(base.fg),
                     bg: span.style.background.or(base.bg),
                     bold: base.bold || span.style.bold,
                     italic: base.italic || span.style.italic,
@@ -474,7 +611,7 @@ impl<'a> Layout<'a> {
                     for _ in 0..count {
                         let w = char_width(c);
                         if used + w > room && used > 0 {
-                            rows.push(std::mem::take(&mut row));
+                            rows.push((change, std::mem::take(&mut row)));
                             used = 0;
                         }
                         push_char(&mut row, c, style, None);
@@ -483,16 +620,25 @@ impl<'a> Layout<'a> {
                     }
                 }
             }
-            rows.push(row);
+            rows.push((change, row));
         }
         if rows.is_empty() {
-            rows.push(Vec::new());
+            rows.push((LineChange::Equal, Vec::new()));
         }
         let rows = rows
             .into_iter()
-            .map(|row| {
+            .map(|(change, row)| {
                 let used: usize = row.iter().map(StyledSpan::width).sum();
-                let mut spans = vec![StyledSpan::new("  ", base)];
+                let gutter = match change {
+                    LineChange::Equal => "  ",
+                    LineChange::Inserted => "+ ",
+                    LineChange::Deleted => "- ",
+                };
+                let style = TextStyle {
+                    fg: self.line_color(change).or(base.fg),
+                    ..base
+                };
+                let mut spans = vec![StyledSpan::new(gutter, style)];
                 for span in row {
                     push_span(&mut spans, span);
                 }
@@ -504,6 +650,14 @@ impl<'a> Layout<'a> {
             })
             .collect();
         self.lines_of(id, rows)
+    }
+
+    fn line_color(&self, change: LineChange) -> Option<crate::theme::Color> {
+        match change {
+            LineChange::Equal => None,
+            LineChange::Inserted => self.renderer.styles.diff_inserted.fg,
+            LineChange::Deleted => self.renderer.styles.diff_deleted.fg,
+        }
     }
 
     /// A fenced block in a diagram language rendered through the registry: PNG (with
@@ -692,6 +846,14 @@ impl<'a> Layout<'a> {
         let bar = vec![StyledSpan::new("┃ ", color)];
         let room = inner(width, 2);
         let mut lines = Vec::new();
+        let title = match annotated::note(self.doc, id) {
+            Some(_) => {
+                let mut title = title.unwrap_or_default();
+                self.push_note(id, &mut title);
+                Some(title)
+            }
+            None => title,
+        };
         if let Some(title) = title {
             let mark = match fold {
                 Some(Fold::Open) => "▾ ",
@@ -714,8 +876,39 @@ impl<'a> Layout<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per node kind
+    /// An inline node, painted if all of it was inserted or deleted; without colors, in
+    /// `{+…+}` or `[-…-]`.
     fn inline(&mut self, id: NodeId, style: TextStyle, link: Option<&str>, out: &mut Vec<Piece>) {
+        let Some(mark) = annotated::mark(self.doc, id) else {
+            return self.unmarked_inline(id, style, link, out);
+        };
+        let paint = self.mark_style(mark);
+        let mut pieces = Vec::new();
+        self.unmarked_inline(id, style, link, &mut pieces);
+        for piece in &mut pieces {
+            if let Piece::Text(span) = piece {
+                span.style = span.style.or(paint);
+            }
+        }
+        if self.renderer.options.diff_markers {
+            let (open, close) = match mark {
+                Mark::Inserted => ("{+", "+}"),
+                Mark::Deleted => ("[-", "-]"),
+            };
+            pieces.insert(0, Piece::text(open, paint, None));
+            pieces.push(Piece::text(close, paint, None));
+        }
+        out.append(&mut pieces);
+    }
+
+    #[allow(clippy::too_many_lines)] // one arm per node kind
+    fn unmarked_inline(
+        &mut self,
+        id: NodeId,
+        style: TextStyle,
+        link: Option<&str>,
+        out: &mut Vec<Piece>,
+    ) {
         let ast = self.ast;
         let styles = &self.renderer.styles;
         let text = |text: &str, style: TextStyle| Piece::text(text, style, link);
@@ -750,6 +943,7 @@ impl<'a> Layout<'a> {
                         link,
                     ));
                 }
+                self.push_note(id, out);
             }
             NodeKind::Image(_) => {
                 let alt = ast.text(id);

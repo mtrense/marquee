@@ -31,7 +31,9 @@ mod model;
 mod value;
 
 pub use load::{BUILTIN_THEMES, ThemeError, builtin_sources};
-pub use model::{AlertColors, CodeStyle, Colors, Fonts, HeadingStyle, Headings, Overrides, Theme};
+pub use model::{
+    AlertColors, CodeStyle, Colors, DiffColors, Fonts, HeadingStyle, Headings, Overrides, Theme,
+};
 pub use value::{Color, ColorError, FontWeight, Length, LengthError, LengthUnit};
 
 /// The JSON Schema of a theme file.

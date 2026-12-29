@@ -6,10 +6,12 @@ use std::path::Path;
 
 use mrq_core::Document;
 use mrq_core::ast::{
-    Admonition, Alignment, Ast, Callout, CodeBlock, CommentSyntax, Fold, Heading, ListKind, NodeId,
-    NodeKind, TaskState, WikiLink,
+    Admonition, Alignment, Ast, Callout, CodeBlock, CommentSyntax, Fold, Heading, List, ListKind,
+    NodeId, NodeKind, TaskState, WikiLink,
 };
 use mrq_core::diag::Diagnostic;
+use mrq_core::diff::Change;
+use mrq_core::diff::LineChange;
 use mrq_core::document::DocumentOptions;
 use mrq_core::flavor::obsidian_anchor;
 use pulldown_latex::config::{DisplayMode, MathStyle};
@@ -17,6 +19,7 @@ use pulldown_latex::{Parser, RenderConfig, Storage, push_mathml};
 
 use super::escape::{escaped, push_escaped, push_href, push_raw_html};
 use super::{CodeBlockContext, HtmlRenderer};
+use crate::annotated::{self, Mark};
 use crate::highlight::CLASS_PREFIX;
 
 /// File extensions an Obsidian embed shows as an image.
@@ -33,26 +36,23 @@ pub(super) fn body(renderer: &HtmlRenderer, doc: &Document) -> (String, Vec<Diag
         ast,
         out: String::new(),
         anchors: doc.anchors().iter().collect(),
-        footnotes: Footnotes::default(),
+        footnotes: Footnotes {
+            definitions: annotated::footnote_definitions(doc),
+            ..Footnotes::default()
+        },
         abbreviations: Vec::new(),
         checkbox: None,
+        item_note: None,
+        item_number: None,
         diagnostics: Vec::new(),
     };
     for id in ast.descendants(ast.root()) {
-        match ast.kind(id) {
-            NodeKind::FootnoteDefinition(def) => {
-                writer
-                    .footnotes
-                    .definitions
-                    .entry(footnote_key(&def.label))
-                    .or_insert(id);
-            }
-            NodeKind::AbbreviationDefinition(abbr) if !abbr.abbr.is_empty() => {
-                writer
-                    .abbreviations
-                    .push((abbr.abbr.as_str(), abbr.expansion.as_str()));
-            }
-            _ => {}
+        if let NodeKind::AbbreviationDefinition(abbr) = ast.kind(id)
+            && !abbr.abbr.is_empty()
+        {
+            writer
+                .abbreviations
+                .push((abbr.abbr.as_str(), abbr.expansion.as_str()));
         }
     }
     // Longest first, so `HTML5` wins over `HTML` at the same position.
@@ -97,6 +97,10 @@ struct Writer<'a> {
     abbreviations: Vec<(&'a str, &'a str)>,
     /// The checkbox of a task item, written by the item's first paragraph.
     checkbox: Option<TaskState>,
+    /// The remark on how a list item changed, written after its checkbox.
+    item_note: Option<&'a str>,
+    /// The number of the next list item, if it has to be written.
+    item_number: Option<u64>,
     /// Warnings of the code block hooks.
     diagnostics: Vec<Diagnostic>,
 }
@@ -119,10 +123,56 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes `id`; `tight` says that it is a block directly inside an item of a tight
-    /// list, where paragraphs have no `<p>`.
-    #[allow(clippy::too_many_lines, clippy::match_same_arms)] // one arm per node kind
+    /// Writes `id`, in `<ins>` or `<del>` if all of it was inserted or deleted; `tight`
+    /// says that it is a block directly inside an item of a tight list, where paragraphs
+    /// have no `<p>`.
     fn node(&mut self, id: NodeId, tight: bool) {
+        let kind = self.ast.kind(id);
+        // List items carry a class instead: a list can only contain items.
+        let mark = annotated::mark(self.doc, id).filter(|_| !matches!(kind, NodeKind::ListItem(_)));
+        let Some(mark) = mark else {
+            return self.unmarked(id, tight);
+        };
+        let block = match kind {
+            NodeKind::Paragraph => !tight,
+            _ => kind.is_block() || self.at_block_level(id),
+        };
+        self.marked(mark, block, |writer| writer.unmarked(id, tight));
+    }
+
+    /// What `write` writes, in `<ins>` or `<del>`.
+    fn marked(&mut self, mark: Mark, block: bool, write: impl FnOnce(&mut Self)) {
+        let tag = match mark {
+            Mark::Inserted => "ins",
+            Mark::Deleted => "del",
+        };
+        if block {
+            self.cr();
+            self.push(&format!("<{tag} class=\"diff-block\">\n"));
+        } else {
+            self.push(&format!("<{tag} class=\"diff\">"));
+        }
+        write(self);
+        if block {
+            self.cr();
+        }
+        self.push(&format!("</{tag}>"));
+        if block {
+            self.push("\n");
+        }
+    }
+
+    /// A remark on how something changed.
+    fn note(&mut self, note: Option<&str>) {
+        if let Some(note) = note {
+            self.push(" ");
+            self.push(&note_html(note));
+        }
+    }
+
+    /// [`node`](Self::node) without its own mark.
+    #[allow(clippy::too_many_lines, clippy::match_same_arms)] // one arm per node kind
+    fn unmarked(&mut self, id: NodeId, tight: bool) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Document => self.children(id, false),
@@ -153,14 +203,24 @@ impl<'a> Writer<'a> {
                     }
                 };
                 self.push(&open);
-                self.children(id, list.tight);
+                self.items(id, list);
                 self.cr();
                 self.push(close);
             }
             NodeKind::ListItem(item) => {
                 self.cr();
-                self.push("<li>");
+                self.push("<li");
+                match annotated::mark(self.doc, id) {
+                    Some(Mark::Inserted) => self.push(" class=\"diff-ins\""),
+                    Some(Mark::Deleted) => self.push(" class=\"diff-del\""),
+                    None => {}
+                }
+                if let Some(number) = self.item_number.take() {
+                    self.push(&format!(" value=\"{number}\""));
+                }
+                self.push(">");
                 self.checkbox = item.task;
+                self.item_note = annotated::note(self.doc, id);
                 let first_is_paragraph = ast
                     .children(id)
                     .first()
@@ -170,6 +230,7 @@ impl<'a> Writer<'a> {
                 }
                 self.children(id, tight);
                 self.checkbox = None;
+                self.item_note = None;
                 self.push("</li>\n");
             }
             NodeKind::CodeBlock(block) => self.code_block(id, block),
@@ -216,6 +277,7 @@ impl<'a> Writer<'a> {
                 self.push(">");
                 self.children(id, false);
                 self.push("</a>");
+                self.note(annotated::note(self.doc, id));
             }
             NodeKind::Image(link) => {
                 self.push("<img src=\"");
@@ -299,7 +361,37 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The items of a list. Deleted ones do not count: with one in an ordered list, the
+    /// others get their number written.
+    fn items(&mut self, id: NodeId, list: &List) {
+        let deleted = |id| annotated::mark(self.doc, id) == Some(Mark::Deleted);
+        let mut number = match list.kind {
+            ListKind::Ordered { start, .. }
+                if self.ast.children(id).iter().any(|&i| deleted(i)) =>
+            {
+                Some(start)
+            }
+            _ => None,
+        };
+        for &item in self.ast.children(id) {
+            if annotated::mark(self.doc, item) != Some(Mark::Deleted) {
+                self.item_number = number;
+                number = number.map(|n| n.saturating_add(1));
+            }
+            self.node(item, list.tight);
+        }
+    }
+
+    /// The checkbox and the remark of a list item, once.
     fn flush_checkbox(&mut self) {
+        self.task_checkbox();
+        if let Some(note) = self.item_note.take() {
+            self.push(&note_html(note));
+            self.push(" ");
+        }
+    }
+
+    fn task_checkbox(&mut self) {
         let Some(state) = self.checkbox.take() else {
             return;
         };
@@ -378,35 +470,92 @@ impl<'a> Writer<'a> {
         }
         self.push(">");
         self.children(id, false);
+        self.note(annotated::note(self.doc, id));
         self.push(&format!("</h{level}>\n"));
     }
 
     fn code_block(&mut self, id: NodeId, block: &CodeBlock) {
-        let mut cx = CodeBlockContext {
-            span: self.ast.span(id),
-            file: self.doc.name(),
-            diagnostics: &mut self.diagnostics,
-        };
-        if let Some(html) = self
-            .renderer
-            .code_hooks
-            .iter()
-            .find_map(|hook| hook.render(block, &mut cx))
-        {
+        if let Some(Change::Code(lines)) = self.doc.change(id) {
+            self.changed_code(id, block, lines);
+            return;
+        }
+        if let Some(html) = self.hooked(id, block) {
             self.cr();
             self.push(&html);
             self.cr();
             return;
         }
-        self.cr();
-        let highlighted = if self.renderer.options.highlight {
-            self.renderer
-                .highlighter
-                .highlight_html(&block.literal, &block.info)
-        } else {
-            None
+        let highlighted = self.highlighted(block);
+        self.pre(block, highlighted.as_deref());
+    }
+
+    /// `block` as a hook renders it (a diagram).
+    fn hooked(&mut self, id: NodeId, block: &CodeBlock) -> Option<String> {
+        let mut cx = CodeBlockContext {
+            span: self.ast.span(id),
+            file: self.doc.name(),
+            diagnostics: &mut self.diagnostics,
         };
-        if highlighted.is_some() {
+        self.renderer
+            .code_hooks
+            .iter()
+            .find_map(|hook| hook.render(block, &mut cx))
+    }
+
+    fn highlighted(&self, block: &CodeBlock) -> Option<String> {
+        if !self.renderer.options.highlight {
+            return None;
+        }
+        self.renderer
+            .highlighter
+            .highlight_html(&block.literal, &block.info)
+    }
+
+    /// A block with the lines of both versions, the changed ones marked; or, if a hook
+    /// renders the new version (a diagram), both versions one after the other.
+    fn changed_code(&mut self, id: NodeId, block: &CodeBlock, lines: &[LineChange]) {
+        let (old, new) = annotated::code_versions(block, lines);
+        if let Some(html) = self.hooked(id, &new) {
+            let old_html = self.hooked(id, &old);
+            self.marked(Mark::Deleted, true, |writer| {
+                if let Some(html) = old_html {
+                    writer.push(&html);
+                } else {
+                    let highlighted = writer.highlighted(&old);
+                    writer.pre(&old, highlighted.as_deref());
+                }
+            });
+            self.marked(Mark::Inserted, true, |writer| writer.push(&html));
+            return;
+        }
+        let sides = self.highlighted(&old).zip(self.highlighted(&new));
+        let highlighted = sides.is_some();
+        let (old, new) = sides.unwrap_or_else(|| (escaped(&old.literal), escaped(&new.literal)));
+        let mut html = String::new();
+        let merged = annotated::interleave(html_lines(&old), html_lines(&new), lines);
+        for (line, change) in merged.iter().zip(lines) {
+            html.push_str(match change {
+                LineChange::Equal => "<span class=\"diff-line\">",
+                LineChange::Inserted => "<span class=\"diff-line diff-ins\">",
+                LineChange::Deleted => "<span class=\"diff-line diff-del\">",
+            });
+            html.push_str(line);
+            html.push_str("\n</span>");
+        }
+        self.pre_html(block, highlighted, &html);
+    }
+
+    /// `block` as `<pre>`, with its `highlighted` HTML if there is any.
+    fn pre(&mut self, block: &CodeBlock, highlighted: Option<&str>) {
+        match highlighted {
+            Some(html) => self.pre_html(block, true, html),
+            None => self.pre_html(block, false, &escaped(&block.literal)),
+        }
+    }
+
+    fn pre_html(&mut self, block: &CodeBlock, highlighted: bool, html: &str) {
+        self.cr();
+        if highlighted {
             self.push(&format!("<pre class=\"{CLASS_PREFIX}code\">"));
         } else {
             self.push("<pre>");
@@ -419,10 +568,7 @@ impl<'a> Writer<'a> {
             }
             None => self.push("<code>"),
         }
-        match highlighted {
-            Some(html) => self.push(&html),
-            None => push_escaped(&mut self.out, &block.literal),
-        }
+        self.push(html);
         self.push("</code></pre>\n");
     }
 
@@ -539,6 +685,12 @@ impl<'a> Writer<'a> {
             class.push_str(extra);
         }
         let class = escaped(&class);
+        let title = match (title, annotated::note(self.doc, id)) {
+            (title, None) => title.map(str::to_owned),
+            (title, Some(note)) => {
+                Some(format!("{} {}", title.unwrap_or_default(), note_html(note)))
+            }
+        };
         self.cr();
         match fold {
             None => self.push(&format!("<div class=\"{class}\">\n")),
@@ -548,7 +700,7 @@ impl<'a> Writer<'a> {
         if let Some(title) = title {
             let tag = if fold.is_some() { "summary" } else { "p" };
             self.push(&format!("<{tag} class=\"admonition-title\">"));
-            self.push(title);
+            self.push(&title);
             self.push(&format!("</{tag}>\n"));
         }
         self.children(id, false);
@@ -607,7 +759,10 @@ impl<'a> Writer<'a> {
             self.cr();
             self.push("<p>");
             if let Some(paragraph) = last_paragraph {
-                self.children(paragraph, false);
+                match annotated::mark(self.doc, paragraph) {
+                    Some(mark) => self.marked(mark, false, |w| w.children(paragraph, false)),
+                    None => self.children(paragraph, false),
+                }
                 self.push(" ");
             }
             // Read the count only now: the footnote's own text may reference it again.
@@ -740,6 +895,41 @@ impl<'a> Writer<'a> {
             self.push("</code>");
         }
     }
+}
+
+/// A remark on how something changed.
+fn note_html(note: &str) -> String {
+    format!("<span class=\"diff-note\">{}</span>", escaped(note))
+}
+
+/// The lines of highlighted code without their `\n`, the `<span>`s open at a line's end
+/// closed there and opened again on the next one.
+fn html_lines(html: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    for line in html.split_inclusive('\n') {
+        let mut out: String = open.concat();
+        let ended = line.ends_with('\n');
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        out.push_str(line);
+        let mut rest = line;
+        while let Some(at) = rest.find('<') {
+            let end = rest[at..].find('>').map_or(rest.len(), |end| at + end + 1);
+            let tag = &rest[at..end];
+            if tag.starts_with("</") {
+                open.pop();
+            } else {
+                open.push(tag);
+            }
+            rest = &rest[end..];
+        }
+        out.push_str(&"</span>".repeat(open.len()));
+        // What follows the last line ending is only closing tags.
+        if ended {
+            lines.push(out);
+        }
+    }
+    lines
 }
 
 /// The id of the `n`th reference to footnote `number`.

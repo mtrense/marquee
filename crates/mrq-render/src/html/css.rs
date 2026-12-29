@@ -202,6 +202,41 @@ pub(super) fn stylesheet(theme: &Theme, highlighter: &Highlighter) -> String {
     css
 }
 
+/// The rules for the marks of an annotated document.
+pub(super) fn diff_stylesheet(theme: &Theme) -> String {
+    let c = &theme.colors;
+    let mut css = String::new();
+    for (tag, class, color, decoration) in [
+        ("ins", "diff-ins", c.diff.inserted, "none"),
+        ("del", "diff-del", c.diff.deleted, "line-through"),
+    ] {
+        let paint = format!(
+            "background-color: {}; text-decoration: {decoration}",
+            translucent(color)
+        );
+        let _ = writeln!(
+            css,
+            "{tag}.diff, {tag}.diff-block, li.{class} {{ {paint}; }}\n\
+             {tag}.diff-block {{ box-shadow: -0.25em 0 {color}; }}\n\
+             .diff-line.{class} {{ background-color: {}; }}",
+            translucent(color)
+        );
+    }
+    let _ = write!(
+        css,
+        "ins.diff, del.diff {{ border-radius: 0.2em; }}\n\
+         ins.diff-block, del.diff-block {{ display: block; margin: 1em 0; padding: 0.01em 0.5em; }}\n\
+         ol > li.diff-del {{ list-style-type: \"– \"; }}\n\
+         .diff-line {{ display: block; }}\n\
+         .diff-line::before {{ content: \"  \"; }}\n\
+         .diff-line.diff-ins::before {{ content: \"+ \"; color: {}; }}\n\
+         .diff-line.diff-del::before {{ content: \"- \"; color: {}; }}\n\
+         .diff-note {{ color: {}; font-size: 0.8rem; font-style: italic; font-weight: 400; }}\n",
+        c.diff.inserted, c.diff.deleted, c.muted
+    );
+    css
+}
+
 /// The CSS declarations of a heading level. Unset properties take the body size and
 /// weight, upright text, no rule and `colors.heading`.
 fn heading(style: &HeadingStyle, fonts: &Fonts, color: Color, border: Color) -> Vec<String> {
