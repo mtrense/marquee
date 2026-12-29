@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-29
+
+### Fixed
+
+- Releases should include the Windows binary again. It was missing from 0.4.1, 0.5.0 and 0.6.0 because the Windows build failed.
+
+### Security
+
+- Updated `serde_json` and `url` to versions that fix RustSec advisories RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659 and RUSTSEC-2026-0592, and replaced yanked versions of `serde`, `serde_core`, `serde_derive` and `pin-project-lite`.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added
