@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-29
+
+### Added
+
+- `render --diff` marks what changed since the last commit in `html`, `ansi` and `pdf` output, down to single words, with deleted content struck out in place. `--compare` picks another git revision, or a range such as `v1.0..v2.0`. It needs the `git` command, and the colors are set by `colors.diff.inserted` and `colors.diff.deleted` in the theme.
+- `render --serve` shows a live HTML preview from a local web server on 127.0.0.1, and the page reloads itself after every change. Relative images and links work, and no temp file is written.
+- `render --open --watch` keeps running after opening the result and renders it again whenever an input file changes. The app isn't opened again, so reload the file there if it doesn't do so itself.
+
+### Fixed
+
+- PDF output no longer drops a semicolon that directly follows inline code or other inline markup rendered as a Typst call.
+
 ## [0.4.1] - 2026-12-11
 
 ### Fixed
