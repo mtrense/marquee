@@ -672,3 +672,82 @@ fn watch_renders_again_on_changes_and_opens_once() {
 
     assert_eq!(fs::read_to_string(&opened).unwrap(), "all.html\n");
 }
+
+// --- --serve -----------------------------------------------------------------------------
+
+#[test]
+fn serve_needs_html_files_and_no_destination() {
+    let mrq = Mrq::new();
+    for (args, message) in [
+        (&["--serve", "-o", "pdf", "guide.md"][..], "-o html"),
+        (&["--serve", "-"], "stdin cannot be watched"),
+        (&["--serve", "--out", "a.html", "guide.md"], "--out"),
+        (&["--serve", "--out-dir", "site", "guide.md"], "--out-dir"),
+        (&["--serve", "--fragment", "guide.md"], "--fragment"),
+    ] {
+        let out = mrq.output(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&out).contains(message), "{args:?}: {}", stderr(&out));
+    }
+}
+
+/// Skipped, saying so on stderr, where a macOS sandbox does not let `FSEvents` start.
+#[cfg(unix)]
+#[test]
+fn serve_shows_the_page_and_its_files_and_updates_it() {
+    use std::io::{Read as _, Write as _};
+    use std::process::{Command, Stdio};
+
+    let mrq = Mrq::new();
+    fs::create_dir(mrq.path("sub")).unwrap();
+    fs::write(mrq.path("sub/page.md"), "# First\n\n![pic](pic.svg)\n").unwrap();
+    fs::write(mrq.path("sub/pic.svg"), "<svg/>").unwrap();
+    let logs = tempfile::tempdir().unwrap();
+    let errors = logs.path().join("stderr");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("mrq"))
+        .current_dir(mrq.dir.path())
+        .env("MRQ_CONFIG_HOME", mrq.user.path())
+        .env("MRQ_CACHE_HOME", mrq.cache.path())
+        .env("MRQ_OPENER", "false")
+        .args(["render", "--serve", "--watch", "sub/page.md", "other.md"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&errors).unwrap())
+        .spawn()
+        .unwrap();
+    let _running = Running(child);
+    let log = || fs::read_to_string(&errors).unwrap();
+    eventually("the server", || {
+        log().contains("cannot open http://") || log().contains("cannot watch")
+    });
+    if cfg!(target_os = "macos") && log().contains("FSEvent") {
+        eprintln!("skipped: FSEvents is unavailable here ({})", log());
+        return;
+    }
+    let log_text = log();
+    let host = log_text
+        .split("serving http://")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next())
+        .expect("the address is reported");
+    let get = |path: &str| {
+        let mut stream = std::net::TcpStream::connect(host).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    };
+
+    let page = get("/");
+    assert!(page.contains("First"), "{page}");
+    assert!(page.contains("src=\"sub/pic.svg\""), "{page}");
+    assert!(get("/sub/pic.svg").ends_with("<svg/>"));
+
+    fs::write(mrq.path("sub/page.md"), "# Second\n").unwrap();
+    eventually("the new page", || get("/").contains("Second"));
+
+    // The last page is kept while an input is gone.
+    fs::remove_file(mrq.path("sub/page.md")).unwrap();
+    eventually("an error", || log().contains("cannot read sub/page.md"));
+    assert!(get("/").contains("Second"));
+}

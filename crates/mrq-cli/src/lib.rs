@@ -29,6 +29,7 @@ mod lsp;
 mod merge;
 mod query;
 mod render;
+mod serve;
 mod show;
 mod split;
 mod stats;

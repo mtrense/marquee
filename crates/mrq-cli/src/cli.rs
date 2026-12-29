@@ -242,7 +242,9 @@ pub enum RenderFormat {
 }
 
 #[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools, reason = "independent clap flags")]
 #[command(
+    group = clap::ArgGroup::new("viewer").args(["open", "serve"]).multiple(true),
     after_long_help = "With `-o md`, `--flavor` is the flavor to convert to; the input \
     flavor then comes from frontmatter `mrq.flavor`, then the config, then gfm.\n\n\
     Several inputs are concatenated into one document, as `mrq merge --no-wrap` would \
@@ -253,7 +255,11 @@ pub enum RenderFormat {
     --watch keeps running after opening the result and writes it again whenever an input \
     file changes, until interrupted (Ctrl-C). The app is not opened again; reload the file \
     there if it does not do so itself. The input files and the configuration are \
-    determined once, at the start."
+    determined once, at the start.\n\n\
+    --serve does the same without a file: a web server on 127.0.0.1 and a free port shows \
+    the page, which reloads itself after every change. It also serves the files in the \
+    directory of the inputs (for several, the deepest one they share), so that images \
+    and links work; files outside of it are not found."
 )]
 pub struct RenderArgs {
     /// Output format.
@@ -281,8 +287,12 @@ pub struct RenderArgs {
     #[arg(long)]
     pub open: bool,
     /// With --open, keep running and render again whenever an input file changes.
-    #[arg(long, requires = "open")]
+    #[arg(long, requires = "viewer")]
     pub watch: bool,
+    /// Show the HTML page in the browser from a local web server instead of a file, and
+    /// reload it whenever an input file changes (implies --open and --watch).
+    #[arg(long, conflicts_with_all = ["out", "out_dir", "fragment"])]
+    pub serve: bool,
     #[command(flatten)]
     pub inputs: Inputs,
 }

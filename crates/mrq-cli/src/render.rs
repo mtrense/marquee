@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -28,6 +29,7 @@ use mrq_render::md::MdRenderer;
 use serde_json::json;
 
 use crate::cli::{ColorChoice, GlobalArgs, RenderArgs, RenderFormat};
+use crate::serve::{self, Server};
 
 /// One output file (`None`: stdout or `--out`) and its bytes.
 type Output = (Option<PathBuf>, Vec<u8>);
@@ -43,6 +45,9 @@ pub fn command(args: &RenderArgs, global: &GlobalArgs) -> ExitCode {
         _ => global.flavor,
     };
     match crate::prepare_with(global, input_flavor, &args.inputs, false) {
+        Some((loaded, options, inputs)) if args.serve => {
+            serve(args, &inputs, &options, &loaded, global)
+        }
         Some((loaded, options, inputs)) => run(args, &inputs, &options, &loaded, global),
         None => usage(),
     }
@@ -130,6 +135,98 @@ fn run(
     code
 }
 
+/// `--serve`: shows the inputs as one HTML page from a local web server, and renders it
+/// again whenever an input changes, until interrupted; see [`Server`].
+///
+/// Links are rebased to the directory that is served. The exit code is 2 if the first
+/// render fails or the server cannot start; a browser that cannot be opened is only
+/// reported, as the address can be opened by hand.
+fn serve(
+    args: &RenderArgs,
+    inputs: &[Input],
+    options: &DocumentOptions,
+    loaded: &LoadedConfig,
+    global: &GlobalArgs,
+) -> ExitCode {
+    let start = || {
+        if args.output != RenderFormat::Html {
+            return Err("--serve only works with `-o html`".to_owned());
+        }
+        // Before the first render, so that no change after it is missed.
+        let watcher = Watcher::new(args, inputs)?;
+        let root = serve::common_dir(inputs.iter().filter_map(Input::path))
+            .map_err(|err| format!("cannot serve the inputs: {err}"))?
+            .ok_or("cannot serve the inputs: they share no directory but the root")?;
+        Ok((watcher, root))
+    };
+    let (mut watcher, root) = match start() {
+        Ok(started) => started,
+        Err(message) => {
+            report(&message);
+            return usage();
+        }
+    };
+    let index = root.join("index.html");
+    let render = || render_page(args, inputs, options, loaded, global, &index);
+    let Ok(page) = render() else {
+        return usage();
+    };
+    let server = match Server::start(page, &root) {
+        Ok(server) => server,
+        Err(err) => {
+            report(&format!("cannot start the web server: {err}"));
+            return usage();
+        }
+    };
+    let url = server.url();
+    if global.quiet == 0 {
+        let _ = writeln!(io::stderr().lock(), "serving {url}, press Ctrl-C to stop");
+    }
+    if let Err(message) = open(&url) {
+        report(&format!("cannot open {url}: {message}"));
+    }
+    loop {
+        watcher.wait();
+        // A failure is reported and the last page kept; the next change may fix it.
+        if let Ok(page) = render() {
+            server.update(page);
+        }
+    }
+}
+
+/// The inputs as one HTML page with links that work from `index`; `Err` once reported.
+fn render_page(
+    args: &RenderArgs,
+    inputs: &[Input],
+    options: &DocumentOptions,
+    loaded: &LoadedConfig,
+    global: &GlobalArgs,
+    index: &Path,
+) -> Result<String, ()> {
+    let docs = read_docs(inputs, options)?;
+    let backend = Backend::new(args, loaded, global, false).map_err(|message| report(&message))?;
+    let mut warnings = Warnings::default();
+    let page = render_all(&backend, &docs, Some(index), true, options, &mut warnings);
+    warnings.emit(global);
+    Ok(String::from_utf8(page?).expect("HTML is rendered as a string"))
+}
+
+/// Reads all inputs; `Err` once every one that cannot be read is reported.
+fn read_docs(inputs: &[Input], options: &DocumentOptions) -> Result<Vec<Document>, ()> {
+    let mut docs = Vec::new();
+    let mut failed = false;
+    for input in inputs {
+        match options.read(input) {
+            Ok(doc) => docs.push(doc),
+            Err(err) => {
+                report(&err.to_string());
+                failed = true;
+            }
+        }
+    }
+    if failed { Err(()) } else { Ok(docs) }
+}
+
 /// The inputs of `--watch` and their text when they were last rendered.
 struct Watcher {
     paths: Vec<PathBuf>,
@@ -148,7 +245,7 @@ impl Watcher {
             .iter()
             .map(|input| input.path().map(Path::to_path_buf))
             .collect::<Option<Vec<_>>>()
-            .ok_or("stdin cannot be watched; pass files with --watch")?;
+            .ok_or("stdin cannot be watched; pass files with --watch or --serve")?;
         let outputs = match &args.out_dir {
             Some(dir) => output_names(inputs, dir, args.output)?,
             None => args.out.iter().cloned().collect(),
@@ -237,20 +334,9 @@ fn render_to(
         None => None,
     };
 
-    let mut docs = Vec::new();
-    let mut failed = false;
-    for input in inputs {
-        match options.read(input) {
-            Ok(doc) => docs.push(doc),
-            Err(err) => {
-                report(&err.to_string());
-                failed = true;
-            }
-        }
-    }
-    if failed {
+    let Ok(docs) = read_docs(inputs, options) else {
         return usage();
-    }
+    };
     let backend = match Backend::new(args, loaded, global, to_stdout) {
         Ok(backend) => backend,
         Err(message) => {
@@ -353,9 +439,9 @@ fn temp_file(inputs: &[Input], format: RenderFormat) -> io::Result<PathBuf> {
     Ok(path.canonicalize().unwrap_or(path))
 }
 
-/// Opens `path` in the default app (`$MRQ_OPENER`, if set, instead); an error message
+/// Opens `target`, a file or URL, in the default app (`$MRQ_OPENER`, if set, instead); an error message
 /// if the opener cannot be run or fails.
-fn open(path: &Path) -> Result<(), String> {
+fn open(target: impl AsRef<OsStr>) -> Result<(), String> {
     let mut command = match env::var("MRQ_OPENER") {
         Ok(opener) if !opener.trim().is_empty() => {
             let mut words = opener.split_whitespace();
@@ -367,7 +453,7 @@ fn open(path: &Path) -> Result<(), String> {
     };
     let program = command.get_program().to_string_lossy().into_owned();
     let status = command
-        .arg(path)
+        .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .status()
@@ -379,7 +465,7 @@ fn open(path: &Path) -> Result<(), String> {
     }
 }
 
-/// The command that opens a file in the default app, without the file.
+/// The command that opens a file or URL in the default app, without the file or URL.
 fn default_opener() -> Command {
     if cfg!(target_os = "macos") {
         Command::new("open")

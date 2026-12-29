@@ -45,6 +45,9 @@ Options:
       --watch
           With --open, keep running and render again whenever an input file changes
 
+      --serve
+          Show the HTML page in the browser from a local web server instead of a file, and reload it whenever an input file changes (implies --open and --watch)
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -94,3 +97,5 @@ Several inputs are concatenated into one document, as `mrq merge --no-wrap` woul
 --open uses `open` (macOS), `start` (Windows) or `xdg-open`, unless $MRQ_OPENER names another command (split at whitespace; the file is appended).
 
 --watch keeps running after opening the result and writes it again whenever an input file changes, until interrupted (Ctrl-C). The app is not opened again; reload the file there if it does not do so itself. The input files and the configuration are determined once, at the start.
+
+--serve does the same without a file: a web server on 127.0.0.1 and a free port shows the page, which reloads itself after every change. It also serves the files in the directory of the inputs (for several, the deepest one they share), so that images and links work; files outside of it are not found.

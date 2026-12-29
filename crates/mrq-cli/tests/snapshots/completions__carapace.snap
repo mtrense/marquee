@@ -58,6 +58,9 @@ commands:
       Write one file per input into this directory, named after the input (`guide.md`
       → `guide.html`)
     --out=: Write to this file instead of stdout
+    --serve: >-
+      Show the HTML page in the browser from a local web server instead of a file,
+      and reload it whenever an input file changes (implies --open and --watch)
     --watch: With --open, keep running and render again whenever an input file changes
     --width=: "Terminal width for `-o ansi` [default: the terminal's, then $COLUMNS, then 80]"
     "-h, --help": Print help (see more with '--help')
