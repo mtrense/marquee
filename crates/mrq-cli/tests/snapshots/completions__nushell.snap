@@ -78,6 +78,7 @@ module completions {
     --output(-o): string@"nu-complete mrq render output" # Output format
     --style(-s): string       # Built-in theme (light, dark, github, paper) or a theme file [default: config `render.style`, then light]
     --fragment                # HTML body only, without the `<html>` wrapper and the stylesheet
+    --toc                     # Add a sidebar with the table of contents that highlights the current section (html)
     --width: string           # Terminal width for `-o ansi` [default: the terminal's, then $COLUMNS, then 80]
     --out: path               # Write to this file instead of stdout
     --out-dir: directory      # Write one file per input into this directory, named after the input (`guide.md` → `guide.html`)

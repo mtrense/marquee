@@ -65,6 +65,9 @@ commands:
     --serve: >-
       Show the HTML page in the browser from a local web server instead of a file,
       and reload it whenever an input file changes (implies --open and --watch)
+    --toc: >-
+      Add a sidebar with the table of contents that highlights the current section
+      (html)
     --watch: With --open, keep running and render again whenever an input file changes
     --width=: "Terminal width for `-o ansi` [default: the terminal's, then $COLUMNS, then 80]"
     "-h, --help": Print help (see more with '--help')

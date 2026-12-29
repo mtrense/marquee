@@ -277,6 +277,9 @@ pub struct RenderArgs {
     /// HTML body only, without the `<html>` wrapper and the stylesheet.
     #[arg(long)]
     pub fragment: bool,
+    /// Add a sidebar with the table of contents that highlights the current section (html).
+    #[arg(long, conflicts_with = "fragment")]
+    pub toc: bool,
     /// Terminal width for `-o ansi` [default: the terminal's, then $COLUMNS, then 80].
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
     pub width: Option<u16>,

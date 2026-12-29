@@ -30,6 +30,9 @@ Options:
       --fragment
           HTML body only, without the `<html>` wrapper and the stylesheet
 
+      --toc
+          Add a sidebar with the table of contents that highlights the current section (html)
+
       --width <N>
           Terminal width for `-o ansi` [default: the terminal's, then $COLUMNS, then 80]
 

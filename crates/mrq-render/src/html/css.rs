@@ -237,6 +237,33 @@ pub(super) fn diff_stylesheet(theme: &Theme) -> String {
     css
 }
 
+/// The rules for the sidebar with the table of contents: beside the text, or above it on
+/// narrow screens.
+pub(super) fn toc_stylesheet(theme: &Theme) -> String {
+    let c = &theme.colors;
+    format!(
+        ".toc-sidebar {{ box-sizing: border-box; max-height: 40vh; overflow-y: auto; padding: 1rem; font-size: 0.875rem; line-height: 1.4; border-bottom: 1px solid {border}; }}\n\
+         .toc-sidebar ul {{ list-style: none; margin: 0; padding: 0; }}\n\
+         .toc-sidebar ul ul {{ padding-left: 0.9em; }}\n\
+         .toc-sidebar a {{ display: block; padding: 0.2em 0.6em; overflow-wrap: anywhere; color: {muted}; text-decoration: none; border-left: 0.2em solid transparent; }}\n\
+         .toc-sidebar a:hover {{ color: {foreground}; }}\n\
+         .toc-sidebar a[aria-current] {{ color: {accent}; border-left-color: {accent}; }}\n\
+         @media (min-width: 60rem) {{\n\
+         body.with-toc {{ display: flex; align-items: flex-start; }}\n\
+         body.with-toc > main {{ flex: 1; min-width: 0; }}\n\
+         .toc-sidebar {{ flex: none; position: sticky; top: 0; width: 18rem; height: 100vh; max-height: none; padding: 2rem 1rem; border-bottom: 0; border-right: 1px solid {border}; }}\n\
+         }}\n\
+         @media print {{\n\
+         body.with-toc {{ display: block; }}\n\
+         .toc-sidebar {{ display: none; }}\n\
+         }}\n",
+        border = c.border,
+        muted = c.muted,
+        foreground = c.foreground,
+        accent = c.accent,
+    )
+}
+
 /// The CSS declarations of a heading level. Unset properties take the body size and
 /// weight, upright text, no rule and `colors.heading`.
 fn heading(style: &HeadingStyle, fonts: &Fonts, color: Color, border: Color) -> Vec<String> {

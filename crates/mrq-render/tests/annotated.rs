@@ -206,3 +206,29 @@ mod pdf {
         }
     }
 }
+
+#[test]
+fn toc_shows_the_new_headings_only() {
+    let doc = merged(
+        "# Guide\n\n## Old way\n\nGone.\n\n## Usage\n\nText.\n",
+        "# Guide\n\n## Usage notes\n\nText.\n\n## Fresh\n\nNew.\n",
+    );
+    let options = HtmlOptions {
+        toc: true,
+        ..HtmlOptions::default()
+    };
+    let page = HtmlRenderer::new(&Theme::default(), options)
+        .unwrap()
+        .render(&doc);
+    let (_, rest) = page.split_once("<nav").unwrap();
+    let (nav, body) = rest.split_once("</nav>").unwrap();
+    assert!(!nav.contains("Old way"), "{nav}");
+    assert!(body.contains("Old way"), "{body}");
+    for (slug, text) in [("usage-notes", "Usage notes"), ("fresh", "Fresh")] {
+        assert!(
+            nav.contains(&format!("<a href=\"#{slug}\">{text}</a>")),
+            "{nav}"
+        );
+        assert!(body.contains(&format!("id=\"{slug}\"")), "{body}");
+    }
+}

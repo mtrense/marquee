@@ -1,0 +1,21 @@
+---
+source: crates/mrq-render/tests/html.rs
+expression: "&page[start..end]"
+---
+<body class="with-toc">
+<nav class="toc-sidebar" aria-label="Table of contents">
+<ul>
+<li><a href="#early">Early</a></li>
+<li><a href="#a-b--c">A b &amp; &lt;c&gt;</a>
+<ul>
+<li><a href="#deep">Deep</a></li>
+<li><a href="#über-uns">Über uns</a>
+<ul>
+<li><a href="#sub">Sub</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a href="#last">Last</a></li>
+</ul>
+</nav>

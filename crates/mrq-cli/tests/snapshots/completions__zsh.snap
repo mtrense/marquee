@@ -112,6 +112,7 @@ ndjson\:"One JSON object per line"
 sarif\:"SARIF 2.1.0"
 github\:"GitHub Actions workflow annotations"))' \
 '--fragment[HTML body only, without the \`<html>\` wrapper and the stylesheet]' \
+'(--fragment)--toc[Add a sidebar with the table of contents that highlights the current section (html)]' \
 '--open[Open the result in the default app; without --out or --out-dir, it is written to a temporary file named after the input(s)]' \
 '--watch[With --open, keep running and render again whenever an input file changes]' \
 '(--out --out-dir --fragment)--serve[Show the HTML page in the browser from a local web server instead of a file, and reload it whenever an input file changes (implies --open and --watch)]' \

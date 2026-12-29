@@ -173,6 +173,44 @@ fn standalone_page() {
     insta::assert_snapshot!(page);
 }
 
+/// The page for `src` with a sidebar.
+fn page_with_toc(src: &str) -> String {
+    let options = HtmlOptions {
+        toc: true,
+        ..HtmlOptions::default()
+    };
+    HtmlRenderer::new(&Theme::default(), options)
+        .unwrap()
+        .render(&Document::parse(src))
+}
+
+#[test]
+fn toc_is_a_nested_list_beside_the_text() {
+    let page = page_with_toc(
+        "### Early\n\n# A *b* & `<c>`\n\n#### Deep\n\n##\n\n## Über uns\n\n### Sub\n\n# Last\n",
+    );
+    let start = page.find("<body").unwrap();
+    let end = page.find("<main>").unwrap();
+    insta::assert_snapshot!(&page[start..end]);
+    assert!(page.contains("aria-current"), "the script and its style");
+}
+
+#[test]
+fn toc_needs_headings_and_a_page() {
+    let plain = HtmlRenderer::new(&Theme::default(), HtmlOptions::default()).unwrap();
+    assert_eq!(
+        page_with_toc("text\n"),
+        plain.render(&Document::parse("text\n"))
+    );
+    assert!(!plain.render(&Document::parse("# A\n")).contains("toc"));
+    let options = HtmlOptions {
+        toc: true,
+        ..fragment_options()
+    };
+    let fragment = HtmlRenderer::new(&Theme::default(), options).unwrap();
+    assert!(!fragment.render(&Document::parse("# A\n")).contains("<nav"));
+}
+
 #[test]
 fn standalone_title_falls_back_to_the_first_h1_then_a_default() {
     let title = |src: &str| {

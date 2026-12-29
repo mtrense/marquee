@@ -51,6 +51,10 @@ pub fn command(args: &RenderArgs, global: &GlobalArgs) -> ExitCode {
         report("--diff only works with `-o html`, `-o ansi` and `-o pdf`");
         return usage();
     }
+    if args.toc && args.output != RenderFormat::Html {
+        report("--toc only works with `-o html`");
+        return usage();
+    }
     let input_flavor = match args.output {
         RenderFormat::Md => None,
         _ => global.flavor,
@@ -811,6 +815,7 @@ impl Backend {
             RenderFormat::Html => {
                 let options = HtmlOptions {
                     fragment: args.fragment,
+                    toc: args.toc,
                     ..HtmlOptions::default()
                 };
                 let renderer = HtmlRenderer::new(&theme(args, loaded)?, options)

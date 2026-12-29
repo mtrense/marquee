@@ -104,6 +104,22 @@ fn html_fragment_is_the_body_only() {
 }
 
 #[test]
+fn toc_adds_a_sidebar_to_html_pages_only() {
+    let mrq = Mrq::new();
+    let page = mrq.render(&["--toc", "guide.md", "other.md"]);
+    assert!(page.contains("<nav class=\"toc-sidebar\""), "{page}");
+    assert!(!mrq.render(&["guide.md"]).contains("toc-sidebar"));
+    for (args, message) in [
+        (&["--toc", "-o", "pdf", "guide.md"][..], "-o html"),
+        (&["--toc", "--fragment", "guide.md"], "--fragment"),
+    ] {
+        let out = mrq.output(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&out).contains(message), "{args:?}: {}", stderr(&out));
+    }
+}
+
+#[test]
 fn style_changes_the_stylesheet() {
     let mrq = Mrq::new();
     let light = mrq.render(&["guide.md"]);

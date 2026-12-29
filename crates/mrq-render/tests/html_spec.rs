@@ -93,6 +93,7 @@ fn check_spec(file: &str, extension_flavor: &str, known: &[usize]) {
             fragment: true,
             highlight: false,
             tagfilter,
+            toc: false,
         };
         HtmlRenderer::new(&theme, options).unwrap()
     };

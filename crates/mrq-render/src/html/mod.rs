@@ -47,10 +47,16 @@
 //! frontmatter `lang` sets `<html lang>`. The stylesheet ([`HtmlRenderer::stylesheet`])
 //! is generated from the [`Theme`] (colors, fonts with a generic fallback, heading
 //! styles, the code theme's rules) followed by the theme's `overrides.html` file.
+//!
+//! With [`HtmlOptions::toc`], a page with headings has `<body class="with-toc">` and,
+//! before `<main>`, a `<nav class="toc-sidebar">` with nested links to them. A script
+//! gives the link of the section being read `aria-current="location"`. On narrow screens
+//! the list is above the text, and it is not printed.
 
 pub(crate) mod css;
 pub(crate) mod escape;
 pub(crate) mod render;
+mod toc;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -69,6 +75,7 @@ use escape::push_escaped;
 
 /// How [`HtmlRenderer`] renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches
 pub struct HtmlOptions {
     /// Only the body HTML, without `<html>`, `<head>` and stylesheet (`--fragment`).
     pub fragment: bool,
@@ -78,15 +85,19 @@ pub struct HtmlOptions {
     /// `<noembed>`, `<noframes>`, `<script>` and `<plaintext>` tags in raw HTML are
     /// escaped.
     pub tagfilter: bool,
+    /// A sidebar with the table of contents that marks the current section; fragments have
+    /// none.
+    pub toc: bool,
 }
 
-/// A standalone page with highlighting and the tag filter.
+/// A standalone page with highlighting and the tag filter, without a sidebar.
 impl Default for HtmlOptions {
     fn default() -> Self {
         Self {
             fragment: false,
             highlight: true,
             tagfilter: true,
+            toc: false,
         }
     }
 }
@@ -175,6 +186,8 @@ pub struct HtmlRenderer {
     theme_caution: Color,
     /// The rules for annotated documents, which only their pages get.
     diff_stylesheet: String,
+    /// The rules for the sidebar, which only pages with one get.
+    toc_stylesheet: String,
     code_hooks: Vec<Box<dyn CodeBlockHook>>,
 }
 
@@ -208,6 +221,7 @@ impl HtmlRenderer {
             stylesheet,
             theme_caution: theme.colors.alerts.caution,
             diff_stylesheet: css::diff_stylesheet(theme),
+            toc_stylesheet: css::toc_stylesheet(theme),
             code_hooks: Vec::new(),
         })
     }
@@ -259,6 +273,7 @@ impl HtmlRenderer {
         if self.options.fragment {
             return body;
         }
+        let sidebar = self.options.toc.then(|| toc::sidebar(doc)).flatten();
         let mut page = String::from("<!DOCTYPE html>\n");
         match doc.frontmatter().and_then(|fm| fm.get_str(&["lang"])) {
             Some(lang) => {
@@ -278,13 +293,30 @@ impl HtmlRenderer {
         if doc.has_changes() {
             page.push_str(&self.diff_stylesheet);
         }
+        if sidebar.is_some() {
+            page.push_str(&self.toc_stylesheet);
+        }
         page.push_str(&self.stylesheet);
         if !page.ends_with('\n') {
             page.push('\n');
         }
-        page.push_str("</style>\n</head>\n<body>\n<main>\n");
+        page.push_str("</style>\n</head>\n");
+        match &sidebar {
+            Some(sidebar) => {
+                page.push_str("<body class=\"with-toc\">\n");
+                page.push_str(sidebar);
+            }
+            None => page.push_str("<body>\n"),
+        }
+        page.push_str("<main>\n");
         page.push_str(&body);
-        page.push_str("</main>\n</body>\n</html>\n");
+        page.push_str("</main>\n");
+        if sidebar.is_some() {
+            page.push_str("<script>\n");
+            page.push_str(toc::SCRIPT);
+            page.push_str("</script>\n");
+        }
+        page.push_str("</body>\n</html>\n");
         page
     }
 }
