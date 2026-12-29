@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- `render --toc` adds a table of contents sidebar to `html` output and highlights the section being read while scrolling. On narrow screens it is shown above the text, and it is left out when printing. A small inline script does the highlighting, so pages without `--toc` stay free of scripts. It cannot be combined with `--fragment`.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
